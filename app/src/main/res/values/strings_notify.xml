@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_needs_input">Требуется ответ</string>
+    <string name="channel_task_done">Завершённые задачи</string>
+    <string name="channel_task_failed">Ошибки задач</string>
+    <string name="channel_attention">Требует внимания</string>
+    <string name="notification_attention_title">Требует внимания</string>
+    <string name="channel_link_lost">Соединение потеряно</string>
+    <string name="notification_link_lost_title">Соединение с ZCode потеряно</string>
+    <string name="notification_link_lost_text">Нет соединения дольше 30 секунд. Откройте приложение, чтобы страница переподключилась.</string>
+    <string name="notification_link_check_title">Соединение с ZCode проверяется</string>
+    <string name="notification_link_check_text">Соединение вернулось: уведомление снимется, если оно продержится 45 секунд</string>
+</resources>

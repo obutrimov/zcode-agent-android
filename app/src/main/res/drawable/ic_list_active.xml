@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- Список, в середине которого состояние: точка вместо пункта. -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M10,6h11v-2H10V6zM10,20h11v-2H10V20zM10,13h11v-2H10V13zM4,5h2v2H4V5zM4,17h2v2H4V17zM6,9a3,3 0 1,0 0,6a3,3 0 1,0 0,-6z" />
+</vector>

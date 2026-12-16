@@ -4,20 +4,26 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient.FileChooserParams
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalResources
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -35,6 +41,7 @@ import ru.obutrimov.zcodeagent.chat.ActiveChat
 import ru.obutrimov.zcodeagent.chat.ChatHeader
 import ru.obutrimov.zcodeagent.chat.ChatRef
 import ru.obutrimov.zcodeagent.chat.ChatState
+import ru.obutrimov.zcodeagent.chat.PageProject
 import ru.obutrimov.zcodeagent.chat.WatchSender
 import ru.obutrimov.zcodeagent.diag.Diag
 import ru.obutrimov.zcodeagent.icons.PageAssets
@@ -46,6 +53,8 @@ import ru.obutrimov.zcodeagent.link.decideNavigation
 import ru.obutrimov.zcodeagent.notify.AppVisibility
 import ru.obutrimov.zcodeagent.notify.EventChannels
 import ru.obutrimov.zcodeagent.notify.EventNotifier
+import ru.obutrimov.zcodeagent.notify.NoticeClearing
+import ru.obutrimov.zcodeagent.notify.SessionNotification
 import ru.obutrimov.zcodeagent.notify.SoundPolicy
 import ru.obutrimov.zcodeagent.service.SessionService
 import ru.obutrimov.zcodeagent.session.BackgroundSession
@@ -54,14 +63,21 @@ import ru.obutrimov.zcodeagent.session.PhoneSettings
 import ru.obutrimov.zcodeagent.session.SessionStore
 import ru.obutrimov.zcodeagent.session.SessionTeardown
 import ru.obutrimov.zcodeagent.session.acceptPageLink
+import ru.obutrimov.zcodeagent.settings.AppLanguage
 import ru.obutrimov.zcodeagent.settings.AppSettings
 import ru.obutrimov.zcodeagent.settings.DataStoreSettingsStore
 import ru.obutrimov.zcodeagent.settings.SessionSettings
 import ru.obutrimov.zcodeagent.settings.SettingsStore
 import ru.obutrimov.zcodeagent.web.AppWebView
+import ru.obutrimov.zcodeagent.web.ApprovingGateState
+import ru.obutrimov.zcodeagent.web.ApprovingSplash
+import ru.obutrimov.zcodeagent.web.ArtifactViewerDialog
+import ru.obutrimov.zcodeagent.web.ArtifactViewerState
 import ru.obutrimov.zcodeagent.web.BackAction
 import ru.obutrimov.zcodeagent.web.BackgroundAction
 import ru.obutrimov.zcodeagent.web.BackgroundStatus
+import ru.obutrimov.zcodeagent.web.ChatDialogs
+import ru.obutrimov.zcodeagent.web.FileChooser
 import ru.obutrimov.zcodeagent.web.LoadErrorKind
 import ru.obutrimov.zcodeagent.web.MainScreen
 import ru.obutrimov.zcodeagent.web.OAuthDialog
@@ -75,26 +91,31 @@ import ru.obutrimov.zcodeagent.web.PageStyleState
 import ru.obutrimov.zcodeagent.web.ScanRequest
 import ru.obutrimov.zcodeagent.web.ScannerState
 import ru.obutrimov.zcodeagent.web.ScreenState
+import ru.obutrimov.zcodeagent.web.SecureWindow
 import ru.obutrimov.zcodeagent.web.SessionLifecycle
 import ru.obutrimov.zcodeagent.web.SplashPolicy
 import ru.obutrimov.zcodeagent.web.SplashScreen
 import ru.obutrimov.zcodeagent.web.SplashState
 import ru.obutrimov.zcodeagent.web.launchKind
 import ru.obutrimov.zcodeagent.web.launchOf
+import ru.obutrimov.zcodeagent.web.localizedResources
 import ru.obutrimov.zcodeagent.web.splashOf
 import ru.obutrimov.zcodeagent.web.WebViewHolder
 import ru.obutrimov.zcodeagent.web.ZcodeTheme
 import ru.obutrimov.zcodeagent.web.ZcodeWebChromeClient
 import ru.obutrimov.zcodeagent.web.ZcodeWebViewClient
+import ru.obutrimov.zcodeagent.web.approvingSplashText
 import ru.obutrimov.zcodeagent.web.backAction
 import ru.obutrimov.zcodeagent.web.backHomeScript
 import ru.obutrimov.zcodeagent.web.backScreen
+import ru.obutrimov.zcodeagent.web.chooserResult
 import ru.obutrimov.zcodeagent.web.closeResult
 import ru.obutrimov.zcodeagent.web.openTaskRequest
 import ru.obutrimov.zcodeagent.web.readBackgroundStatus
 import ru.obutrimov.zcodeagent.web.scanRequest
 import ru.obutrimov.zcodeagent.web.scannerAfterPermission
 import ru.obutrimov.zcodeagent.web.shouldLeaveApp
+import ru.obutrimov.zcodeagent.web.trustedSchemes
 
 /**
  * Единственная Activity: владеет состоянием экрана и меню. WebView держит WebViewHolder уровня процесса.
@@ -106,12 +127,15 @@ class MainActivity : ComponentActivity() {
     private val settingsStore: SettingsStore by lazy { DataStoreSettingsStore(applicationContext) }
 
     private var state by mutableStateOf<ScreenState>(ScreenState.Loading)
+    // Диалоги чатов принадлежат Activity: запрос из уведомления закрывает их до переключения чата шимом.
+    private val chatDialogs = ChatDialogs()
     private var oauthWindow by mutableStateOf<OAuthPopupWindow?>(null)
     private val oauthSlot = OAuthWindowSlot<OAuthPopupWindow> { it.close() }
     private val chromeClient = ZcodeWebChromeClient(
         onOAuthWindow = ::showOAuthWindow,
         onOAuthComplete = ::onOAuthComplete,
         onOAuthClosed = { closeOAuthWindow() },
+        onFileChooser = ::onFileChooser,
     )
     private var oauthStartedFromPage = false
     private var lastLink: String? = null
@@ -120,11 +144,15 @@ class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
 
     private var settings by mutableStateOf(AppSettings())
+    private val secureWindow by lazy { SecureWindow { flags, mask -> window.setFlags(flags, mask) } }
     private var background by mutableStateOf(BackgroundStatus())
     private var chat by mutableStateOf(ChatHeader())
 
     /** Активные чаты — из держателя уровня процесса; ими же помечаются строки избранного. */
     private var activeChats by mutableStateOf<List<ActiveChat>>(emptyList())
+
+    /** Проекты страницы для выбора автоодобрения — из держателя уровня процесса. */
+    private var projects by mutableStateOf<List<PageProject>>(emptyList())
 
     /** Значки, присланные страницей: переживают Activity, как чаты. */
     private var assets by mutableStateOf(PageAssets())
@@ -137,6 +165,9 @@ class MainActivity : ComponentActivity() {
 
     /** Запрос уведомления, который ждёт страницу с шимом; название задачи не логируется. */
     private var pendingOpenTask: OpenTaskRequest? = null
+
+    /** Когда снимаются уведомления открытого чата: решения здесь, Android-вызовы — в clearChatNotices. */
+    private val noticeClearing = NoticeClearing { AppVisibility.isActive }
     private var linkResolved = false
 
     /** Сканер QR-кода ссылки: наложение на экран, живёт в Activity. */
@@ -156,6 +187,10 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             Diag.event("camera_permission", mapOf("granted" to granted))
             scannerState = scannerAfterPermission(granted)
+        }
+    private val fileChooserLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            deliverFileChooser(result.resultCode, result.data)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -177,43 +212,55 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            ZcodeTheme {
-                MainScreen(
-                    state = state,
-                    onDraftChange = ::onDraftChange,
-                    onOpen = ::onOpen,
-                    onOpenSaved = ::onOpenSaved,
-                    onRetry = ::onRetry,
-                    onChangeLink = ::onChangeLink,
-                    onReload = ::onReload,
-                    onDisconnect = ::onDisconnect,
-                    onRequestBatteryExemption = ::requestBatteryExemption,
-                    settings = settings,
-                    onSettingsChange = ::onSettingsChange,
-                    background = background,
-                    onOpenBackgroundAction = ::openBackgroundAction,
-                    chat = chat,
-                    assets = assets,
-                    page = page,
-                    onPreviousChat = ::onPreviousChat,
-                    onToggleFavorite = ChatState::toggleFavorite,
-                    onPickFavorite = ::onPickFavorite,
-                    onRemoveFavorite = ChatState::removeFavorite,
-                    active = activeChats,
-                    onPickActiveChat = ::onPickActiveChat,
-                    scanner = scannerState,
-                    onScanQr = ::onScanQr,
-                    onScanned = ::onScanned,
-                    onScanRejected = ::onScanRejected,
-                    onScannerUnavailable = ::onScannerUnavailable,
-                    onCloseScanner = ::onCloseScanner,
-                    onOpenAppSettings = ::openAppSettings,
-                    pageFailure = pageFailure,
-                )
-                if (splash) SplashScreen()
-                val window = oauthWindow
-                if (window != null) {
-                    OAuthDialog(window = window, onClose = ::closeOAuthWindow)
+            CompositionLocalProvider(LocalResources provides localizedResources(this, settings.appLanguage)) {
+                ZcodeTheme {
+                    val approving = ApprovingGateState.state.collectAsState().value
+                    MainScreen(
+                        state = state,
+                        onDraftChange = ::onDraftChange,
+                        onOpen = ::onOpen,
+                        onOpenSaved = ::onOpenSaved,
+                        onRetry = ::onRetry,
+                        onChangeLink = ::onChangeLink,
+                        onReload = ::onReload,
+                        onDisconnect = ::onDisconnect,
+                        settings = settings,
+                        onSettingsChange = ::onSettingsChange,
+                        background = background,
+                        onOpenBackgroundAction = ::openBackgroundAction,
+                        dialogs = chatDialogs,
+                        chat = chat,
+                        assets = assets,
+                        page = page,
+                        onPreviousChat = ::onPreviousChat,
+                        onToggleFavorite = ChatState::toggleFavorite,
+                        onPickFavorite = ::onPickFavorite,
+                        onRemoveFavorite = ChatState::removeFavorite,
+                        active = activeChats,
+                        onPickActiveChat = ::onPickActiveChat,
+                        onPickReference = ::onPickReference,
+                        projects = projects,
+                        scanner = scannerState,
+                        onScanQr = ::onScanQr,
+                        onScanned = ::onScanned,
+                        onScanRejected = ::onScanRejected,
+                        onScannerUnavailable = ::onScannerUnavailable,
+                        onCloseScanner = ::onCloseScanner,
+                        onOpenAppSettings = ::openAppSettings,
+                        pageFailure = pageFailure,
+                    )
+                    val artifactViewer = ArtifactViewerState.state.collectAsState().value
+                    if (artifactViewer != null) {
+                        ArtifactViewerDialog(artifact = artifactViewer, onClose = ArtifactViewerState::close)
+                    }
+                    if (approving != null) {
+                        ApprovingSplash(text = approvingSplashText(approving))
+                    }
+                    if (splash) SplashScreen()
+                    val window = oauthWindow
+                    if (window != null) {
+                        OAuthDialog(window = window, onClose = ::closeOAuthWindow)
+                    }
                 }
             }
         }
@@ -231,6 +278,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         AppVisibility.isActive = true
+        // Автопрокрутка имён идёт только на переднем плане: страница остаётся видимой и в фоне, шим узнаёт возврат.
+        SessionSettings.current?.let { ShimConfig.apply(webView, it) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -245,6 +294,8 @@ class MainActivity : ComponentActivity() {
         refreshBackgroundStatus()
         // Загрузка могла завершиться до RESUMED: дозапускаем сервис при возврате.
         if (state is ScreenState.Content) maybeStartSession()
+        // Чат, который и так на экране: снимает и после пересоздания Activity — шапку знает процесс.
+        clearChatNotices(noticeClearing.onResume())
         // Состояние видимости меряем после того, как кадр уже прошёл.
         webView.post { logWebViewVisibility("resume") }
     }
@@ -252,6 +303,9 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         AppVisibility.isActive = false
+        // Уход в фон останавливает автопрокрутку сразу, не дожидаясь шага опроса.
+        SessionSettings.current?.let { ShimConfig.apply(webView, it) }
+        noticeClearing.onStop()
         logWebViewVisibility("stop")
     }
 
@@ -275,6 +329,51 @@ class MainActivity : ComponentActivity() {
 
     /** Синхронно: ответ DataStore может не успеть прийти до уничтожения Activity. */
     private fun isSessionActive(): Boolean = runBlocking(Dispatchers.IO) { store.sessionActive.first() }
+
+    /**
+     * Системный выбор файлов для страницы. Колбэк ждёт в держателе процесса:
+     * Activity может быть пересоздана, пока открыт выбор.
+     */
+    private fun onFileChooser(callback: ValueCallback<Array<Uri>>, params: FileChooserParams) {
+        val intent = params.createIntent().addCategory(Intent.CATEGORY_OPENABLE)
+        if (params.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
+            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        if (!FileChooser.tryOffer(callback)) {
+            // Прежний системный выбор ещё открыт: его результат нельзя отличить
+            // от результата нового запуска, поэтому новый запрос отменяется.
+            callback.onReceiveValue(null)
+            Diag.event("file_chooser", mapOf("result" to "cancelled", "count" to 0))
+            return
+        }
+        try {
+            fileChooserLauncher.launch(intent)
+            Diag.event("file_chooser", mapOf("result" to "opened", "count" to 0))
+        } catch (_: ActivityNotFoundException) {
+            FileChooser.take()?.onReceiveValue(null)
+            Diag.event("file_chooser", mapOf("result" to "unavailable", "count" to 0))
+        }
+    }
+
+    /**
+     * Результат системного выбора. Сторонний обработчик недоверенный: странице
+     * уходят только content://-адреса; пустой результат — отмена.
+     */
+    private fun deliverFileChooser(resultCode: Int, data: Intent?) {
+        // Держатель пуст: Activity пересоздана после гибели WebView — отдавать некому.
+        val callback = FileChooser.take() ?: return
+        val uris = FileChooserParams.parseResult(resultCode, data).orEmpty()
+        val trusted = trustedSchemes(uris.map { it.scheme })
+        val picked = uris.filter { it.scheme in trusted }
+        Diag.event(
+            "file_chooser",
+            mapOf(
+                "result" to chooserResult(picked.size).name.lowercase(),
+                "count" to picked.size.coerceAtMost(99),
+            ),
+        )
+        callback.onReceiveValue(if (picked.isEmpty()) null else picked.toTypedArray())
+    }
 
     private fun createWebView(): WebView {
         val view = WebViewHolder.obtain(this)
@@ -316,12 +415,17 @@ class MainActivity : ComponentActivity() {
                 // Настройки применяются только после чтения DataStore: значения по умолчанию
                 // не должны решать, восстанавливать ли последний чат.
                 val loaded = value ?: return@collect
+                secureWindow.apply(loaded.hideOnScreenshots)
                 settings = loaded
                 SplashState.gate().onSettings(loaded.showSplash)
                 applySound(loaded.notificationSoundUri)
+                applyLanguage(loaded.appLanguage, loaded.notificationSoundUri)
                 ShimConfig.apply(webView, loaded)
                 // Основной WebView создан классом приложения; для прочих экземпляров настройка не действует.
                 (webView as? AppWebView)?.pageActiveInBackground = loaded.pageActiveInBackground
+                // Щипок применяется к живому экземпляру без перезагрузки страницы; окно авторизации
+                // получит ту же настройку при создании — общие настройки WebView.
+                WebViewHolder.setPinchZoom(loaded.pinchZoom)
             }
         }
     }
@@ -373,6 +477,16 @@ class MainActivity : ComponentActivity() {
         Diag.event("sound_applied", mapOf("changed" to EventChannels.applySound(this, wanted)))
     }
 
+    /** Язык каналов меняется вместе с языком приложения; уже показанные события остаются как есть. */
+    private var appliedLanguage: AppLanguage? = null
+
+    private fun applyLanguage(language: AppLanguage, sound: String) {
+        if (language == appliedLanguage) return
+        appliedLanguage = language
+        EventChannels.renameChannels(this, SoundPolicy.normalize(sound))
+        SessionNotification.createChannels(this)
+    }
+
     /** Ошибка записи настроек не роняет приложение: в diag остаётся только факт сбоя. */
     private fun onSettingsChange(value: AppSettings) {
         lifecycleScope.launch {
@@ -387,10 +501,18 @@ class MainActivity : ComponentActivity() {
     /** Состояние кнопок чатов — из держателя уровня процесса: страница и избранное переживают Activity. */
     private fun observeChats() {
         lifecycleScope.launch {
-            ChatState.header.collect { chat = it }
+            // Присваивает и первое значение — чат, который и так на экране, в том числе после пересоздания
+            // Activity; когда оно снимает уведомления, решает держатель.
+            ChatState.header.collect {
+                chat = it
+                clearChatNotices(noticeClearing.onHeader(it.current))
+            }
         }
         lifecycleScope.launch {
             ChatState.active.collect { activeChats = it }
+        }
+        lifecycleScope.launch {
+            ChatState.projects.collect { projects = it }
         }
         lifecycleScope.launch {
             PageIcons.state.collect { assets = it }
@@ -420,6 +542,8 @@ class MainActivity : ComponentActivity() {
 
     private fun onPickActiveChat(ref: ChatRef) = switchChat(ref, "active")
 
+    private fun onPickReference(ref: ChatRef) = switchChat(ref, "reference")
+
     /** Переключение идёт через шим: на странице другого чата списка в DOM нет. В diag — только вид переключения. */
     private fun switchChat(ref: ChatRef, kind: String) {
         if (state !is ScreenState.Content) return
@@ -431,12 +555,25 @@ class MainActivity : ComponentActivity() {
     private fun takeOpenTask(intent: Intent): OpenTaskRequest? {
         val title = intent.getStringExtra(EventNotifier.EXTRA_TASK_TITLE)
         val request = openTaskRequest(intent.action, title)
-        // Дополнение снимается, чтобы повторное чтение интента не открыло задачу снова.
-        if (request != null) intent.removeExtra(EventNotifier.EXTRA_TASK_TITLE)
+        if (request != null) {
+            noticeClearing.noticeRequest = request
+            // Дополнение снимается, чтобы повторное чтение интента не открыло задачу снова.
+            intent.removeExtra(EventNotifier.EXTRA_TASK_TITLE)
+        }
         return request
     }
 
+    /**
+     * Снятие уведомлений открытого чата (пункт 7.30): решения — в NoticeClearing, показ и снятие — в
+     * EventNotifier.
+     */
+    private fun clearChatNotices(target: ChatRef?) {
+        EventNotifier.shared(this).clearFor(target)
+    }
+
     private fun registerOpenTask(request: OpenTaskRequest?) {
+        // Запрос уведомления закрывает диалоги чатов; посторонний интент (null) их не трогает.
+        chatDialogs.onOpenRequest(request)
         if (request == null) return
         pendingOpenTask = request
         discardOpenTaskWithoutLink()
@@ -548,6 +685,7 @@ class MainActivity : ComponentActivity() {
                         screen = state.backScreen(),
                         link = lastLink,
                         scanner = scannerState,
+                        approvingShown = ApprovingGateState.visible.value,
                     )
                 ) {
                     BackAction.SWALLOW -> Unit
@@ -594,7 +732,7 @@ class MainActivity : ComponentActivity() {
      * Для держателей страницы это новая сессия: чаты, числа и причина экрана неудачи прежней не переходят в новую.
      */
     private fun openLink(url: String) {
-        SessionTeardown.holders()
+        SessionTeardown.holders(this)
         lastLink = url
         lifecycleScope.launch { store.saveLastLink(url) }
         state = ScreenState.Loading
@@ -685,7 +823,7 @@ class MainActivity : ComponentActivity() {
      * от прежней сессии. Экран ввода ссылки не заменяется ([returnToInput] — false): сессия окончилась поверх него.
      */
     private fun leaveSession(returnToInput: Boolean = true) {
-        SessionTeardown.holders()
+        SessionTeardown.holders(this)
         webView.loadUrl("about:blank")
         if (returnToInput) {
             state = ScreenState.LinkInput(draft = lastLink ?: "", error = null, savedLink = lastLink)
@@ -693,6 +831,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun onPageAccepted() {
+        ApprovingGateState.onPageAccepted()
         // Поздний onPageFinished после отключения не возвращает экран в Content.
         if (state is ScreenState.LinkInput) return
 

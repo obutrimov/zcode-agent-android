@@ -17,14 +17,25 @@ const SCRIPT_START = 'val SCRIPT: String = """';
 const LAST_KEY = 'zcodeAgent:lastChat:v1';
 // Чат, открытый в момент закрытия приложения: его открывает настройка запуска.
 const OPEN_KEY = 'zcodeAgent:openChat:v1';
+// Черновик нового чата: ключ проекта mobile:test/local/proj-main в хранилище вендора.
+const DRAFT_PROJECT_KEY = 'zcode-v4-composer-project-drafts:v1:' + JSON.stringify(['mobile:test', 'local', 'proj-main']);
 const ROW_QUERY = 'data-task-item-key';
 // Блок проекта в списке страницы: обёртка строк с именем проекта — запасной путь шима без дерева задач.
 const PROJECT_QUERY = 'data-project-name';
 const TITLE_QUERY = 'data-task-title-copy';
+// Бегущая строка названия в списке страницы: рамка длинных названий и атрибут её дорожки (пункт 7.29).
+const MARQUEE_QUERY = '.task-title-marquee';
+const SCROLL_TRACK_ATTR = 'data-task-title-marquee-track';
 const BADGE_QUERY = 'data-task-interaction-badge';
 // Кнопка «Показать ещё» в списке чатов и раздел закреплённых, где она сворачивает список обратно.
 const MORE_QUERY = 'data-task-list-show-more';
 const PINNED_QUERY = 'project-pinned-tasks';
+// Вкладка артефакта side view: контейнер вендора и кнопка, которую ставит шим (пункты 7.51–7.52).
+const ARTIFACT_QUERY = '[data-workflow-artifact-id]';
+const ARTIFACT_BUTTON_ATTR = 'data-zcode-artifact-open';
+const ARTIFACT_OPEN_KEY = 'chat.toolCall.workflow.run.artifacts.open';
+const ARTIFACT_LOADING_KEY = 'chat.toolCall.workflow.run.artifacts.loading';
+const ARTIFACT_MAX_BYTES = 52428800;
 // Период шага ожидания открытия: в окружении с manualOpen интервал не идёт по времени, его вызывает сценарий.
 const OPEN_POLL_MS = 500;
 // Период шага слежения прямого переключения: в окружении с manualDirect интервал не идёт по времени, его вызывает
@@ -42,6 +53,8 @@ const UNSEEN_KEY = 'zcodeAgent:unseenDone:v1';
 const ERROR_KEY = 'zcodeAgent:errorRead:v1';
 // Вопросы чатов вне открытого рабочего пространства, о которых шим уже уведомил по дереву задач.
 const PENDING_KEY = 'zcodeAgent:seenPending:v1';
+// Завершения и ошибки чатов вне открытого рабочего пространства, о которых шим уже уведомил по дереву задач.
+const DONE_KEY = 'zcodeAgent:seenDone:v1';
 const FIBER_PREFIX = '__reactFiber$';
 // Лимит один на весь прогон, а не на сценарий: полный набор идёт около двух минут, самый долгий сценарий — около
 // шести секунд.
@@ -122,6 +135,8 @@ const STRINGS = {
     'offPeak.notify.failed.title': 'Idle-time task failed',
     'notification.taskWithTitle': 'Task: {title}',
     'notification.planApprovalBody': 'Review the plan to continue.',
+    'chat.toolCall.workflow.run.artifacts.open': 'Open artifact',
+    'chat.toolCall.workflow.run.artifacts.loading': 'Loading artifact…',
   },
   'ru-RU': {
     'notification.completed': 'Задача завершена',
@@ -134,6 +149,8 @@ const STRINGS = {
     'offPeak.notify.failed.title': 'Ошибка задачи на время простоя',
     'notification.taskWithTitle': 'Задача: {title}',
     'notification.planApprovalBody': 'Просмотрите план, чтобы продолжить.',
+    'chat.toolCall.workflow.run.artifacts.open': 'Открыть артефакт',
+    'chat.toolCall.workflow.run.artifacts.loading': 'Загрузка артефакта…',
   },
   'tr-TR': {
     'notification.completed': 'Görev tamamlandı',
@@ -146,6 +163,8 @@ const STRINGS = {
     'offPeak.notify.failed.title': 'Boş zaman görevi başarısız oldu',
     'notification.taskWithTitle': 'Görev: {title}',
     'notification.planApprovalBody': 'Devam etmek için planı gözden geçirin.',
+    'chat.toolCall.workflow.run.artifacts.open': 'Artefaktı aç',
+    'chat.toolCall.workflow.run.artifacts.loading': 'Artefakt yükleniyor…',
   },
   'es-ES': {
     'notification.completed': 'Tarea completada',
@@ -158,6 +177,8 @@ const STRINGS = {
     'offPeak.notify.failed.title': 'Error en la tarea en tiempo inactivo',
     'notification.taskWithTitle': 'Tarea: {title}',
     'notification.planApprovalBody': 'Revisa el plan para continuar.',
+    'chat.toolCall.workflow.run.artifacts.open': 'Abrir artefacto',
+    'chat.toolCall.workflow.run.artifacts.loading': 'Cargando artefacto…',
   },
 };
 
@@ -201,11 +222,16 @@ const MESSAGE_PARTS = twoLocales((locale) => ({
 // Таблица без заголовка подтверждения в базовой локали: уведомлению такого вида нечем назваться.
 const PARTIAL_EN_US = { ...STRINGS['en-US'] };
 delete PARTIAL_EN_US['notification.permissionRequired'];
+// Таблица без заголовков завершения и ошибки: уведомление по дереву строить нечем, остаётся счётчик.
+const NO_DONE_EN_US = { ...STRINGS['en-US'] };
+delete NO_DONE_EN_US['notification.completed'];
+delete NO_DONE_EN_US['notification.error'];
 
 // Таблица — экспорт i; вид missing в список не входит: ссылка на файл есть, самого файла нет.
 const CHUNK_TABLES = {
   ready: `export const i = ${JSON.stringify(STRINGS)};`,
   partial: `export const i = ${JSON.stringify({ ...STRINGS, 'en-US': PARTIAL_EN_US })};`,
+  noDone: `export const i = ${JSON.stringify({ ...STRINGS, 'en-US': NO_DONE_EN_US })};`,
   ambiguous: `export const i = ${JSON.stringify({ ...STRINGS, 'xx-XX': CLASHING_LOCALE })};`,
   // Обёртка: локали лежат на уровень глубже, чем ожидает поиск по форме.
   shape: `export const i = { defaultLocale: "en-US", messages: ${JSON.stringify(STRINGS)} };`,
@@ -265,6 +291,30 @@ const ICON_MESSAGES = JSON.parse(
     'utf8',
   ),
 );
+
+// Таблицы заголовков для шима — из того же файла ресурсов, откуда их читает приложение: заголовки ввода и
+// префиксы текста десяти локалей. В документ нативная сторона ставит их перед шимом (window.ZcodeShimTables).
+const SHIM_TABLES = shimTablesOf(
+  readFileSync(
+    join(
+      dirname(fileURLToPath(import.meta.url)),
+      '..',
+      'app/src/main/res/values/vendor_notification.xml',
+    ),
+    'utf8',
+  ),
+);
+function shimTablesOf(xml) {
+  const items = (name) => {
+    const block = xml.match(new RegExp(`<string-array name="${name}"[^>]*>([\\s\\S]*?)</string-array>`));
+    if (!block) throw new Error(`в файле ресурсов нет массива ${name}`);
+    // Как платформа: текст элемента в кавычках берётся без кавычек.
+    return [...block[1].matchAll(/<item>(.*?)<\/item>/g)].map(([, raw]) =>
+      raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw,
+    );
+  };
+  return { input: items('vendor_titles_needs_input'), prefixes: items('vendor_body_prefixes') };
+}
 // Контуры значка из бандлов вендора — те же данные, что в образце icon-messages.json: с ним сверяется отправка шима.
 const BUNDLE_ICON_NODES = {
   'message-circle-question-mark': [
@@ -283,6 +333,16 @@ const BUNDLE_ICON_NODES = {
     ['path', { d: 'M20 21h.01', key: '1p6o6n' }],
     ['path', { d: 'M21.25 8.2A10 10 0 1 0 16 21.16', key: '17fp9f' }],
   ],
+  hourglass: [
+    ['path', { d: 'M5 22h14', key: 'ehvnwv' }],
+    ['path', { d: 'M5 2h14', key: 'pdyrp9' }],
+    ['path', { d: 'M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22', key: '1d314k' }],
+    ['path', { d: 'M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2', key: '1vvvr6' }],
+  ],
+  pin: [
+    ['path', { d: 'M12 17v5', key: 'pin01' }],
+    ['path', { d: 'M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z', key: 'pin02' }],
+  ],
   'loader-circle': [['path', { d: 'M21 12a9 9 0 1 1-6.219-8.56', key: '13zald' }]],
   'triangle-alert': [
     ['path', { d: 'm21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3', key: 'wmoenq' }],
@@ -299,10 +359,9 @@ function icon(name, iconNode) {
   return Component;
 }
 `;
-// Главный модуль страницы в двойнике: ready несёт компонент значка и приманку, прочие виды — по одному изъяну;
-// failed — ссылки на модуль есть, файла нет.
-const MAIN_SOURCES = {
-  ready: `${LUCIDE_FACTORY}
+// Главный модуль страницы в двойнике: ready несёт все значки главного модуля и приманку, noHourglass — те же
+// значки без песочных часов; прочие виды — по одному изъяну; failed — ссылки на модуль есть, файла нет.
+const mainReadySource = (withHourglass) => `${LUCIDE_FACTORY}
 globalThis.__zcodeMainLoads += 1;
 export const helper = 's';
 export const Shape = icon('SmartphoneOutline', [['path', { d: 'M3 3h18v18H3z', key: 'decoy' }]]);
@@ -310,8 +369,13 @@ export const Phone = icon('Smartphone', ${JSON.stringify(PHONE_NODES)});
 export const Question = icon('MessageCircleQuestionMark', ${JSON.stringify(BUNDLE_ICON_NODES['message-circle-question-mark'])});
 export const Shield = icon('ShieldQuestionMark', ${JSON.stringify(BUNDLE_ICON_NODES['shield-question-mark'])});
 export const Clock = icon('ClockAlert', ${JSON.stringify(BUNDLE_ICON_NODES['clock-alert'])});
+${withHourglass ? `export const Hourglass = icon('Hourglass', ${JSON.stringify(BUNDLE_ICON_NODES.hourglass)});` : ''}
+export const Pin = icon('Pin', ${JSON.stringify(BUNDLE_ICON_NODES.pin)});
 export const none = null;
-`,
+`;
+const MAIN_SOURCES = {
+  ready: mainReadySource(true),
+  noHourglass: mainReadySource(false),
   decoy: `${LUCIDE_FACTORY}
 globalThis.__zcodeMainLoads += 1;
 export const Shape = icon('SmartphoneOutline', [['path', { d: 'M3 3h18v18H3z', key: 'decoy' }]]);
@@ -365,7 +429,7 @@ function mainScript(kind, name = 'index-AbCd1234.js', { chunks = false } = {}) {
   return script;
 }
 
-/** Страница со всеми шестью значками: главный модуль и ссылки modulepreload на два чанка значков. */
+/** Страница со всеми восемью значками: главный модуль и ссылки modulepreload на два чанка значков. */
 function iconPage(env) {
   const main = mainScript('ready', 'index-AbCd1234.js', { chunks: true });
   env.mainScripts.push(main);
@@ -401,12 +465,16 @@ function makeEnv(shim, chunk, options = {}) {
     store: options.store || {},
     rows: [],
     writes: 0,
+    // Ключи, которые шим писал или удалял в localStorage: проверка, что чужие записи (например, черновик) не тронуты.
+    storeWrites: [],
     lang: '',
     indexTick: null,
     indexStarts: 0,
     paneRoot: null,
     // Кнопки «Показать ещё» в списке чатов: env.showMore.
     moreButtons: [],
+    // Кнопка «Новый чат» списка: её ставит сценарий (env.taskNewButton).
+    taskNew: null,
     // Плашка переподключения мобильной оболочки: null — страницы не закрывает.
     reconnectNotice: null,
     // Окно уже 767 px — телефонная раскладка вендора с оболочкой.
@@ -417,20 +485,42 @@ function makeEnv(shim, chunk, options = {}) {
     mainScripts: [],
     // Вычисленные стили по классу элемента: цвета ролей значков.
     styles: {},
+    // Вкладки артефактов side view, blob-адреса изображений и вызовы чтения артефакта через контекст страницы.
+    artifactTabs: [],
+    blobs: Object.create(null),
+    fetchCalls: [],
+    artifactReads: [],
+    // Слой сообщений и запасная область отсылок (S-036): сценарий строит их минимальным DOM.
+    refLayer: null,
+    refScope: null,
   };
   const windowListeners = {};
   const documentListeners = {};
   const observers = [];
+  // Анимации Element.prototype.animate по элементам: их читают getAnimations рамки и строки.
+  const animations = [];
   let visibility = 'visible';
   let focused = true;
 
-  function dispatch(listeners, type, target) {
-    (listeners[type] || []).slice().forEach((handler) => handler({ type, target }));
+  function dispatch(listeners, type, target, event) {
+    // Настоящее действие пользователя — isTrusted true; синтетическое событие шима — false, как в браузере.
+    const source = event || { type, target, isTrusted: true };
+    if (source.target === undefined) source.target = target;
+    (listeners[type] || []).slice().forEach((handler) => handler(source));
   }
 
   function fire(type, target) {
-    dispatch(windowListeners, type, target || document);
-    dispatch(documentListeners, type, target || document);
+    const event = { type, target: target || document, isTrusted: true };
+    dispatch(windowListeners, type, event.target, event);
+    dispatch(documentListeners, type, event.target, event);
+  }
+
+  // Событие, созданное страницей: isTrusted false, слушатели окна и документа его видят.
+  function fireSynthetic(event, target) {
+    if (event.isTrusted === undefined) event.isTrusted = false;
+    event.target = target;
+    dispatch(windowListeners, event.type, target, event);
+    dispatch(documentListeners, event.type, target, event);
   }
 
   function listenerBag(listeners) {
@@ -497,6 +587,22 @@ function makeEnv(shim, chunk, options = {}) {
   Element.prototype.querySelectorAll = function () {
     return [];
   };
+  // Заглушка Element.prototype.animate: объект анимации с playbackRate и playState; cancel снимает
+  // анимацию с элемента, как в браузере — getAnimations её больше не видит.
+  Element.prototype.animate = function () {
+    const entry = { owner: this, animation: null };
+    entry.animation = {
+      playbackRate: 1,
+      playState: 'running',
+      cancel() {
+        entry.animation.playState = 'idle';
+        const at = animations.indexOf(entry);
+        if (at >= 0) animations.splice(at, 1);
+      },
+    };
+    animations.push(entry);
+    return entry.animation;
+  };
   // Узел дерева для элемента style: родитель с детьми, как head и корневой элемент документа.
   const branch = () => ({
     children: [],
@@ -513,6 +619,281 @@ function makeEnv(shim, chunk, options = {}) {
       return node;
     },
   });
+// --- Минимальный DOM отсылок (S-036): текстовые узлы, элементы слоя сообщений, Range, TreeWalker, события. ---
+  let nodeOrder = 0;
+  const nextNodeOrder = () => ++nodeOrder;
+  function topNode(node) {
+    let top = node;
+    while (top && top.parentNode) top = top.parentNode;
+    return top;
+  }
+  function nodeContains(root, node) {
+    for (let at = node; at; at = at.parentNode) if (at === root) return true;
+    return false;
+  }
+  function nodeConnected(node) {
+    const top = topNode(node);
+    return top === document || top === document.documentElement || top === head || top === document.body;
+  }
+  function comparePosition(self, other) {
+    if (self === other) return 0;
+    return other && other._order > self._order ? 4 : 2;
+  }
+  function matchesSelector(el, selector) {
+    if (!el || el.nodeType !== 1 || typeof selector !== 'string') return false;
+    const sel = selector.trim();
+    if (!sel) return false;
+    if (sel.charAt(0) === '#') return el.id === sel.slice(1);
+    if (sel.charAt(0) === '.') return String(el.className || '').split(/\s+/).includes(sel.slice(1));
+    const attr = /^\[([\w-]+)(?:\s*=\s*["']?([^\]"']*)["']?)?\]$/.exec(sel);
+    if (attr) {
+      if (!el.hasAttribute(attr[1])) return false;
+      return attr[2] === undefined || el.getAttribute(attr[1]) === attr[2];
+    }
+    return el.nodeName === sel.toUpperCase();
+  }
+  function dispatchNodeEvent(target, event) {
+    const e = event || {};
+    if (e.target === undefined) e.target = target;
+    if (!e.stopPropagation) {
+      e._stopped = false;
+      e.stopPropagation = function () { e._stopped = true; };
+    }
+    if (!e.preventDefault) e.preventDefault = function () {};
+    let node = target;
+    while (node) {
+      const list = (node._listeners && node._listeners[e.type]) || [];
+      for (const handler of list.slice()) {
+        handler.call(node, e);
+        if (e._stopped) return;
+      }
+      node = node.parentNode;
+    }
+    dispatch(documentListeners, e.type, target, e);
+  }
+  function MiniText(data) {
+    this.nodeType = 3;
+    this.nodeName = '#text';
+    this.data = String(data);
+    this.parentNode = null;
+    this._order = nextNodeOrder();
+    // Прямоугольники отрезков сценарий задаёт сам: раскладки в заглушке нет.
+    this.__rects = null;
+  }
+  Object.defineProperties(MiniText.prototype, {
+    nodeValue: {
+      get() { return this.data; },
+      set(value) { this.data = String(value); },
+    },
+    textContent: {
+      get() { return this.data; },
+      set(value) { this.data = String(value); },
+    },
+    parentElement: {
+      get() { return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null; },
+    },
+    isConnected: { get() { return nodeConnected(this); } },
+  });
+  MiniText.prototype.compareDocumentPosition = function (other) { return comparePosition(this, other); };
+  MiniText.prototype.contains = function (other) { return nodeContains(this, other); };
+  MiniText.prototype.remove = function () {
+    if (this.parentNode) this.parentNode.removeChild(this);
+  };
+
+  function MiniElement(tag, attrs) {
+    this.nodeType = 1;
+    this.tag = String(tag || 'div').toLowerCase();
+    // У SVG nodeName строчный, как в браузере; у HTML-элементов — заглавный.
+    this.nodeName = this.tag === 'svg' ? 'svg' : this.tag.toUpperCase();
+    this.tagName = this.nodeName;
+    this.childNodes = [];
+    this.parentNode = null;
+    this.style = {};
+    this.attrs = {};
+    this.className = '';
+    this.id = '';
+    this.clientLeft = 0;
+    this._rect = { left: 0, top: 0, width: 0, height: 0, x: 0, y: 0 };
+    this._listeners = Object.create(null);
+    this._order = nextNodeOrder();
+    if (attrs) for (const name of Object.keys(attrs)) this.setAttribute(name, attrs[name]);
+  }
+  Object.defineProperties(MiniElement.prototype, {
+    children: { get() { return this.childNodes.filter((node) => node.nodeType === 1); } },
+    firstElementChild: { get() { return this.children[0] || null; } },
+    parentElement: {
+      get() { return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null; },
+    },
+    isConnected: { get() { return nodeConnected(this); } },
+  });
+  MiniElement.prototype.appendChild = function (node) {
+    if (!node) return node;
+    if (node.parentNode) node.parentNode.removeChild(node);
+    node.parentNode = this;
+    this.childNodes.push(node);
+    node._order = nextNodeOrder();
+    return node;
+  };
+  MiniElement.prototype.removeChild = function (node) {
+    const at = this.childNodes.indexOf(node);
+    if (at < 0) throw new Error('узел не ребёнок этого родителя');
+    this.childNodes.splice(at, 1);
+    node.parentNode = null;
+    return node;
+  };
+  MiniElement.prototype.remove = function () {
+    if (this.parentNode) this.parentNode.removeChild(this);
+  };
+  MiniElement.prototype.setAttribute = function (name, value) {
+    this.attrs[name] = String(value);
+    if (name === 'id') this.id = String(value);
+    if (name === 'class') this.className = String(value);
+  };
+  MiniElement.prototype.getAttribute = function (name) {
+    return Object.hasOwn(this.attrs, name) ? this.attrs[name] : null;
+  };
+  MiniElement.prototype.hasAttribute = function (name) { return Object.hasOwn(this.attrs, name); };
+  MiniElement.prototype.addEventListener = function (type, handler) {
+    const list = this._listeners[type] || (this._listeners[type] = []);
+    if (!list.includes(handler)) list.push(handler);
+  };
+  MiniElement.prototype.removeEventListener = function (type, handler) {
+    this._listeners[type] = (this._listeners[type] || []).filter((other) => other !== handler);
+  };
+  MiniElement.prototype.contains = function (node) { return nodeContains(this, node); };
+  MiniElement.prototype.closest = function (selector) {
+    let at = this;
+    while (at && at.nodeType === 1) {
+      if (matchesSelector(at, selector)) return at;
+      at = at.parentNode;
+    }
+    return null;
+  };
+  MiniElement.prototype.querySelector = function (selector) {
+    for (const child of this.childNodes) {
+      if (child.nodeType !== 1) continue;
+      if (matchesSelector(child, selector)) return child;
+      const found = child.querySelector(selector);
+      if (found) return found;
+    }
+    return null;
+  };
+  MiniElement.prototype.getBoundingClientRect = function () { return this._rect; };
+  MiniElement.prototype.getClientRects = function () { return [this._rect]; };
+  MiniElement.prototype.compareDocumentPosition = function (other) { return comparePosition(this, other); };
+  MiniElement.prototype.dispatchEvent = function (event) {
+    dispatchNodeEvent(this, event);
+    return true;
+  };
+  MiniElement.prototype.click = function () {
+    dispatchNodeEvent(this, { type: 'click', target: this, isTrusted: false });
+  };
+
+  function MiniRange() {
+    this.startContainer = null;
+    this.startOffset = 0;
+    this.endContainer = null;
+    this.endOffset = 0;
+  }
+  MiniRange.prototype.setStart = function (node, offset) {
+    this.startContainer = node;
+    this.startOffset = offset | 0;
+  };
+  MiniRange.prototype.setEnd = function (node, offset) {
+    this.endContainer = node;
+    this.endOffset = offset | 0;
+  };
+  MiniRange.prototype.getClientRects = function () {
+    const node = this.startContainer;
+    if (!node) return [];
+    if (node.__rects && node.__rects.length) return node.__rects.map((rect) => ({ ...rect }));
+    const el = node.nodeType === 1 ? node : node.parentElement;
+    return el && typeof el.getBoundingClientRect === 'function' ? [{ ...el.getBoundingClientRect() }] : [];
+  };
+  MiniRange.prototype.getBoundingClientRect = function () {
+    const rects = this.getClientRects();
+    if (!rects.length) return { left: 0, top: 0, width: 0, height: 0, x: 0, y: 0 };
+    const left = Math.min(...rects.map((rect) => rect.left));
+    const top = Math.min(...rects.map((rect) => rect.top));
+    const right = Math.max(...rects.map((rect) => rect.left + rect.width));
+    const bottom = Math.max(...rects.map((rect) => rect.top + rect.height));
+    return { left, top, width: right - left, height: bottom - top, x: left, y: top };
+  };
+  MiniRange.prototype.toString = function () {
+    if (!this.startContainer || this.startContainer !== this.endContainer) return '';
+    const node = this.startContainer;
+    if (node.nodeType === 3) return node.data.slice(this.startOffset, this.endOffset);
+    return node.textContent || '';
+  };
+
+  const NODE_FILTER = {
+    SHOW_TEXT: 4,
+    SHOW_ELEMENT: 1,
+    SHOW_ALL: 0xffffffff,
+    FILTER_ACCEPT: 1,
+    FILTER_REJECT: 2,
+    FILTER_SKIP: 3,
+  };
+  function MiniTreeWalker(root, whatToShow, filter) {
+    this.root = root;
+    this.whatToShow = whatToShow === undefined ? NODE_FILTER.SHOW_ALL : whatToShow;
+    this.filter = filter || null;
+    this._nodes = [];
+    this._at = -1;
+    const accept = (node) => {
+      if (this.whatToShow !== NODE_FILTER.SHOW_ALL) {
+        const bit = node.nodeType === 3 ? NODE_FILTER.SHOW_TEXT : node.nodeType === 1 ? NODE_FILTER.SHOW_ELEMENT : 0;
+        if (!(this.whatToShow & bit)) return false;
+      }
+      if (this.filter) {
+        const fn = typeof this.filter === 'function' ? this.filter : this.filter.acceptNode;
+        if (fn) {
+          const result = fn.call(this.filter, node);
+          if (result === NODE_FILTER.FILTER_REJECT || result === NODE_FILTER.FILTER_SKIP) return false;
+        }
+      }
+      return true;
+    };
+    const walk = (node) => {
+      for (const child of node.childNodes || []) {
+        if (accept(child)) this._nodes.push(child);
+        if (child.nodeType === 1) walk(child);
+      }
+    };
+    walk(root);
+  }
+  MiniTreeWalker.prototype.nextNode = function () {
+    this._at += 1;
+    return this._at < this._nodes.length ? this._nodes[this._at] : null;
+  };
+
+  // Кадр страницы: автоматический таймер, а сценарий может вызвать его сам (env.frame()).
+  let rafSeq = 0;
+  const rafs = new Map();
+  function requestAnimationFrame(callback) {
+    const id = ++rafSeq;
+    const timer = setTimeout(() => {
+      rafs.delete(id);
+      callback(Date.now());
+    }, 16);
+    rafs.set(id, { timer, callback });
+    return id;
+  }
+  function cancelAnimationFrame(id) {
+    const item = rafs.get(id);
+    if (!item) return;
+    clearTimeout(item.timer);
+    rafs.delete(id);
+  }
+  function flushFrames() {
+    const items = Array.from(rafs.values());
+    rafs.clear();
+    for (const item of items) {
+      clearTimeout(item.timer);
+      item.callback(Date.now());
+    }
+  }
+
 // Цвет sRGB из строк rgb(), rgba(), #rgb, #rrggbb и #rrggbbaa; прочий вид канвас не принимает.
 function srgbOf(css) {
   if (typeof css !== 'string') return null;
@@ -556,12 +937,432 @@ function canvas() {
   return { tag: 'canvas', width: 0, height: 0, getContext: (kind) => (kind === '2d' ? context : null) };
 }
 
-// Элемент для пробы цвета — с классом, канвас — с контекстом; style и прочие — как раньше.
+// Элемент для пробы цвета — с классом, канвас — с контекстом; кнопка — со слушателями и атрибутами: шим ставит
+// свою кнопку на вкладку артефакта и меняет её подпись во время переноса.
 function createdElement(env, tag) {
-  if (tag === 'span') return { tag, className: '', id: '', textContent: '', parentNode: null, style: {} };
+  // Отсылки (S-036): слой и плашки — настоящие узлы минимального DOM с детьми, стилем и событиями.
+  if (tag === 'div' || tag === 'span') return new MiniElement(tag);
   if (tag === 'canvas') return canvas();
-  return { tag, id: '', textContent: '', parentNode: null };
+  if (tag === 'button') {
+    return {
+      tag,
+      className: '',
+      id: '',
+      textContent: '',
+      get innerText() {
+        return this.textContent;
+      },
+      set innerText(value) {
+        this.textContent = String(value);
+      },
+      parentNode: null,
+      style: {},
+      disabled: false,
+      attrs: {},
+      dataset: {},
+      listeners: {},
+      setAttribute(name, value) {
+        this.attrs[name] = String(value);
+      },
+      getAttribute(name) {
+        return Object.hasOwn(this.attrs, name) ? this.attrs[name] : null;
+      },
+      addEventListener(type, handler) {
+        (this.listeners[type] = this.listeners[type] || []).push(handler);
+      },
+      removeEventListener(type, handler) {
+        this.listeners[type] = (this.listeners[type] || []).filter((other) => other !== handler);
+      },
+      click() {
+        if (this.disabled) return;
+        const event = {
+          type: 'click',
+          target: this,
+          isTrusted: false,
+          preventDefault() {},
+          stopPropagation() {},
+        };
+        for (const handler of (this.listeners.click || []).slice()) handler(event);
+        if (typeof this.onclick === 'function') this.onclick(event);
+      },
+      remove() {
+        if (this.parentNode && typeof this.parentNode.removeChild === 'function') {
+          this.parentNode.removeChild(this);
+        }
+      },
+    };
+  }
+  return { tag, id: '', textContent: '', parentNode: null, style: {} };
 }
+
+  // --- Автоодобрение: карточка разрешения, выбор режима и окно подтверждения полного доступа. ---
+  Object.assign(env, {
+    responses: [],
+    keydowns: [],
+    dialogs: [],
+    cards: [],
+    card: null,
+  });
+
+  function activeDialog() {
+    for (let at = env.dialogs.length - 1; at >= 0; at -= 1) {
+      if (env.dialogs[at].open) return env.dialogs[at];
+    }
+    return null;
+  }
+
+  // Окно «Включить полный доступ?»: отметка риска включает кнопку подтверждения, как у Radix.
+  function confirmDialog(onConfirm) {
+    const state = { open: true, checked: false };
+    const dialog = {
+      kind: 'dialog',
+      state,
+      get open() { return state.open; },
+      contains(node) {
+        return node === dialog || node === dialog.risk || node === dialog.confirm;
+      },
+      closest(selector) {
+        return selector.includes('yolo-confirmation-dialog') ? dialog : null;
+      },
+    };
+    dialog.risk = {
+      kind: 'risk',
+      clicks: 0,
+      get checked() { return state.checked; },
+      getAttribute(name) {
+        return name === 'aria-checked' ? (state.checked ? 'true' : 'false') : null;
+      },
+      click() {
+        this.clicks += 1;
+        state.checked = !state.checked;
+      },
+      closest(selector) {
+        return selector.includes('yolo-confirmation-dialog') ? dialog : null;
+      },
+    };
+    dialog.confirm = {
+      kind: 'confirm',
+      clicks: 0,
+      get disabled() { return !state.checked; },
+      click() {
+        this.clicks += 1;
+        if (!state.checked) return;
+        state.open = false;
+        onConfirm();
+      },
+      closest(selector) {
+        return selector.includes('yolo-confirmation-dialog') ? dialog : null;
+      },
+    };
+    return dialog;
+  }
+
+  function closeCard(card) {
+    card.open = false;
+    if (env.card === card) env.card = null;
+  }
+
+  /**
+   * Карточка разрешения вендора. fullAccess — есть опция полного доступа (modeSwitch — строка); picker — выбор
+   * режима; stuck — ответ страницы пришёл, а карточка осталась (повтор шима); responding — ответ страницы ещё идёт.
+   */
+  env.permissionCard = function permissionCard({
+    requestId = 'req-1',
+    kind = 'Bash',
+    modeSwitch,
+    origin,
+    fullAccess = true,
+    picker = false,
+    mode = 'guarded',
+    responding = false,
+    stuck = false,
+  } = {}) {
+    const card = {
+      requestId,
+      kind,
+      modeSwitch,
+      origin,
+      fullAccess,
+      hasPicker: picker,
+      pickerMode: mode,
+      responding,
+      stuck,
+      open: true,
+      menuOpen: false,
+      optionClicks: 0,
+      allowClicks: 0,
+      yoloClicks: 0,
+      keydowns: [],
+      dialog: null,
+      responses: [],
+      seenAt: null,
+    };
+    const request = {
+      type: 'permission_request',
+      requestId,
+      kind,
+      title: kind,
+      options: [{ optionId: 'allowOnce', kind: 'allowOnce' }],
+    };
+    if (typeof modeSwitch === 'string') request.modeSwitch = modeSwitch;
+    if (origin) request.origin = origin;
+    if (fullAccess) request.options.push({ optionId: 'fullAccess', kind: 'custom' });
+
+    function respond(optionId) {
+      const record = { requestId, optionId, at: clockNow };
+      card.responses.push(record);
+      env.responses.push(record);
+      if (!card.stuck) closeCard(card);
+    }
+
+    const props = {
+      get request() { return request; },
+      onRespond(id, option) {
+        if (id !== requestId) return;
+        respond(option && option.optionId);
+      },
+      get responding() { return card.responding; },
+    };
+    const fiber = { memoizedProps: props, return: null, alternate: null, child: null, sibling: null };
+    const allowOnce = {
+      kind: 'allowOnce',
+      getAttribute(name) {
+        if (name === 'data-permission-option-kind') return 'allowOnce';
+        if (name === 'data-testid') return 'permission-option-allowOnce';
+        return null;
+      },
+      closest(selector) {
+        if (selector.includes('data-permission-option-kind')) return allowOnce;
+        if (selector.includes('role="listbox"')) return listbox;
+        return null;
+      },
+      contains: (node) => node === allowOnce,
+      click() {
+        if (!card.open) return;
+        card.optionClicks += 1;
+        respond('allowOnce');
+      },
+      ['__reactFiber$test']: fiber,
+    };
+    const listbox = {
+      kind: 'listbox',
+      querySelector(selector) {
+        const option = /data-permission-option-kind="([^"]+)"/.exec(selector);
+        if (option) return card.open && option[1] === 'allowOnce' ? allowOnce : null;
+        return null;
+      },
+      contains: (node) => card.contains(node),
+      closest(selector) {
+        return selector.includes('role="listbox"') ? listbox : null;
+      },
+    };
+    const modePicker = picker
+      ? {
+          kind: 'picker',
+          getAttribute(name) {
+            if (name === 'data-mode') return card.pickerMode;
+            if (name === 'data-testid') return 'permission-target-picker';
+            return null;
+          },
+          dispatchEvent(event) {
+            card.keydowns.push(event);
+            env.keydowns.push(event);
+            if (event && event.key === 'ArrowDown') card.menuOpen = true;
+            fireSynthetic(event, modePicker);
+            return true;
+          },
+          contains: (node) => node === modePicker || node === yoloItem,
+          closest: () => null,
+        }
+      : null;
+    const yoloItem = {
+      kind: 'yolo',
+      click() {
+        if (!card.menuOpen) return;
+        card.yoloClicks += 1;
+        card.pickerMode = 'yolo';
+        card.menuOpen = false;
+      },
+      getAttribute(name) {
+        return name === 'data-testid' ? 'permission-target-yolo' : null;
+      },
+      closest: () => null,
+    };
+    const allowSwitch = fullAccess
+      ? {
+          kind: 'allowSwitch',
+          click() {
+            if (!card.open) return;
+            card.allowClicks += 1;
+            const dialog = confirmDialog(() => respond('fullAccess'));
+            card.dialog = dialog;
+            env.dialogs.push(dialog);
+          },
+          getAttribute(name) {
+            return name === 'data-testid' ? 'permission-allow-switch' : null;
+          },
+          closest: () => null,
+        }
+      : null;
+    Object.assign(card, {
+      request,
+      props,
+      fiber,
+      allowOnce,
+      listbox,
+      picker: modePicker,
+      yolo: yoloItem,
+      allowSwitch,
+      close: () => closeCard(card),
+      contains(node) {
+        if (!node) return false;
+        if (node === allowOnce || node === listbox || node === modePicker || node === yoloItem || node === allowSwitch) return true;
+        return !!card.dialog && card.dialog.contains(node);
+      },
+    });
+    env.cards.push(card);
+    env.card = card;
+    return card;
+  };
+
+  // Окно подтверждения без карточки: ручная смена режима в панели инструментов страницы.
+  env.openYoloConfirm = function openYoloConfirm(onConfirm) {
+    const dialog = confirmDialog(onConfirm || (() => {}));
+    env.dialogs.push(dialog);
+    return dialog;
+  };
+
+  env.clearPermissionCard = function clearPermissionCard() {
+    env.card = null;
+  };
+
+  // --- Автоодобрение неоткрытых чатов (пункт 7.46): контекст слоя данных страницы у панели открытого чата. ---
+  env.peeks = [];
+  env.commands = [];
+  env.activePeeks = 0;
+  env.maxPeeks = 0;
+
+  // Ответ sendCommand: статус страницы. Thenable — шим может читать его синхронно или ждать обещанием.
+  function commandReply(result) {
+    const value = result && typeof result === 'object' ? result : {};
+    return {
+      ...value,
+      then(resolve, reject) {
+        return Promise.resolve(value).then(resolve, reject);
+      },
+      catch(reject) {
+        return Promise.resolve(value).catch(reject);
+      },
+    };
+  }
+
+  /**
+   * Провайдер слоя данных, как у панели диалога вендора: значение волокна несёт sendCommand и layer.acquire.
+   * Заглядывание отдаёт хранилище сессии: состояние задаёт сценарий через context.set(sessionId, state) — до
+   * заглядывания или во время него; release и число одновременных заглядываний видны в env.peeks/env.maxPeeks.
+   */
+  env.contextProvider = function contextProvider({ reply } = {}) {
+    const states = new Map();
+    const handles = new Set();
+    const box = (sessionId) => {
+      if (!states.has(sessionId)) states.set(sessionId, { value: { status: 'connecting', snapshot: null } });
+      return states.get(sessionId);
+    };
+    const context = {
+      // По умолчанию команда принята; сценарий задаёт duplicate, noop или отказ.
+      reply: reply === undefined ? { status: 'accepted', accepted: true } : reply,
+      set(sessionId, state) {
+        const slot = box(sessionId);
+        slot.value = state;
+        for (const handle of [...handles]) if (handle.sessionId === sessionId) handle.push(state);
+      },
+      sendCommand(command) {
+        env.commands.push(command);
+        const result = typeof context.reply === 'function' ? context.reply(command) : context.reply;
+        return commandReply(result);
+      },
+    };
+    const layer = {
+      acquire(sessionId) {
+        const slot = box(sessionId);
+        const listeners = new Set();
+        const record = { sessionId, released: false, releases: 0, at: clockNow };
+        env.peeks.push(record);
+        env.activePeeks += 1;
+        env.maxPeeks = Math.max(env.maxPeeks, env.activePeeks);
+        let active = true;
+        const handle = {
+          sessionId,
+          openKind: 'peek',
+          startedAt: clockNow,
+          store: {
+            getState: () => slot.value,
+            subscribe(listener) {
+              listeners.add(listener);
+              return () => listeners.delete(listener);
+            },
+          },
+          release() {
+            if (!active) return;
+            active = false;
+            record.released = true;
+            record.releases += 1;
+            env.activePeeks -= 1;
+            handles.delete(handle);
+          },
+          push(state) {
+            slot.value = state;
+            for (const listener of [...listeners]) listener();
+          },
+        };
+        handles.add(handle);
+        return handle;
+      },
+    };
+    context.value = { sendCommand: context.sendCommand, layer };
+    // Волокно панели ведёт к провайдеру: ancestorWhere поднимается от узла панели по return.
+    context.attach = (pane = env.paneRoot) => {
+      if (!pane) return false;
+      const provider = {
+        memoizedProps: { value: context.value },
+        return: null,
+        alternate: null,
+        child: null,
+        sibling: null,
+      };
+      pane[FIBER_PREFIX + 'context'] = {
+        memoizedProps: {},
+        return: provider,
+        alternate: null,
+        child: null,
+        sibling: null,
+      };
+      return true;
+    };
+    context.attach();
+    return context;
+  };
+
+  // Селекторы карточки и окна — маршрутизация документа; undefined — селектор не наш.
+  function autoApproveElement(selector) {
+    const card = env.card;
+    if (selector === '[data-permission-option-kind]' || selector === 'button[data-permission-option-kind]') {
+      return card && card.open ? card.allowOnce : null;
+    }
+    const option = /^button\[data-permission-option-kind="([^"]+)"\]$/.exec(selector);
+    if (option) return card && card.open && option[1] === 'allowOnce' ? card.allowOnce : null;
+    if (selector === '[role="listbox"]') return card && card.open ? card.listbox : null;
+    if (selector === '[data-testid="permission-target-picker"]') return card && card.open ? card.picker : null;
+    if (selector === '[data-testid="permission-target-yolo"]') {
+      return card && card.open && card.menuOpen ? card.yolo : null;
+    }
+    if (selector === '[data-testid="permission-allow-switch"]') return card && card.open ? card.allowSwitch : null;
+    const dialog = activeDialog();
+    if (selector === '[data-testid="yolo-confirmation-dialog"]') return dialog;
+    if (selector === '[data-testid="yolo-confirmation-risk"]') return dialog ? dialog.risk : null;
+    if (selector === '[data-testid="yolo-confirmation-confirm"]') return dialog ? dialog.confirm : null;
+    return undefined;
+  }
 
   const head = branch();
   const styleOf = (root) => root.children.find((node) => node.id === STYLE_ID)?.textContent ?? null;
@@ -580,10 +1381,26 @@ function createdElement(env, tag) {
       querySelector: (selector) => {
         // Корневой элемент приложения: под ним дерево React, пока его не задал сценарий.
         if (selector === '#root') return env.react ? env.react.container : null;
+        // Вкладки артефактов side view.
+        if (selector.includes('data-workflow-artifact-id')) return env.artifactTabs[0] || null;
+        if (selector === 'img[data-testid="workflow-artifact-image"]') {
+          const tab = env.artifactTabs.find((item) => item.kind === 'image');
+          return tab ? tab.image : null;
+        }
+        // Слой сообщений и слой плашек отсылок (S-036): их строит сценарий минимальным DOM.
+        if (selector === '[data-v4-timeline-message-layer]') return env.refLayer || null;
+        if (selector === '#zcode-agent-refs-layer') {
+          return env.refLayer ? env.refLayer.querySelector(selector) : null;
+        }
         // Панель открытого чата: идентификатор сессии или draft; на странице списка элемента нет.
-        if (selector === PANE_QUERY) return env.paneRoot || null;
+        if (selector === PANE_QUERY) return env.refScope || env.paneRoot || null;
         // Плашка переподключения вендора: пока элемент в документе, страница не соединена.
         if (selector === RECONNECT_QUERY) return env.reconnectNotice;
+        // Кнопка «Новый чат» списка: её нажимает запасной путь открытия черновика.
+        if (selector === '[data-testid="task-new-button"]') return env.taskNew || null;
+        // Карточка разрешения и окно подтверждения автоодобрения.
+        const auto = autoApproveElement(selector);
+        if (auto !== undefined) return auto;
         // Селектор данных страницы разбирается как в браузере: значение атрибута в селекторе необязательно.
         const page = /^\[data-mobile-page(?:="([^"]*)")?\]$/.exec(selector);
         // До первой страницы оболочки env.shell — метод-помощник, а не элемент.
@@ -592,12 +1409,30 @@ function createdElement(env, tag) {
         return selector.includes(ACTIVE_ATTR) ? env.rows.find((row) => row.active) || null : null;
       },
       querySelectorAll: (selector) => {
+        // Вкладки артефактов side view; с конкретным идентификатором — только они.
+        if (selector.includes('data-workflow-artifact-id')) {
+          const exact = /\[data-workflow-artifact-id="([^"]*)"\]/.exec(selector);
+          return env.artifactTabs.filter((tab) => !exact || tab.artifactId === exact[1]);
+        }
+        if (selector.includes('workflow-artifact-image')) {
+          return env.artifactTabs.filter((tab) => tab.kind === 'image').map((tab) => tab.image);
+        }
+        if (selector.includes('workflow-artifact-html-card')) {
+          return env.artifactTabs.filter((tab) => tab.kind === 'html').map((tab) => tab.htmlCard);
+        }
+        if (selector === MARQUEE_QUERY) return env.rows.filter((row) => row.box).map((row) => row.box);
         if (selector === 'script[type="module"][src]') return env.mainScripts.slice();
         if (selector.includes(PRELOAD_QUERY)) return env.preloads.slice();
         if (selector.includes(BADGE_QUERY)) {
           return env.rows.filter((row) => row.badge).map((row) => ({ closest: () => row }));
         }
         if (selector.includes(MORE_QUERY)) return env.moreButtons.slice();
+        if (selector.includes('data-permission-option-kind')) {
+          const card = env.card;
+          if (!card || !card.open) return [];
+          const option = /data-permission-option-kind="([^"]+)"/.exec(selector);
+          return !option || option[1] === 'allowOnce' ? [card.allowOnce] : [];
+        }
         return selector.includes(ROW_QUERY) ? env.rows.slice() : [];
       },
     },
@@ -610,7 +1445,13 @@ function createdElement(env, tag) {
           body: branch(),
           createElement: (tag) => createdElement(env, tag),
           getElementById: (id) => head.children.find((node) => node.id === id) || null,
+          createTreeWalker: (root, whatToShow, filter) => new MiniTreeWalker(root, whatToShow, filter),
+          createRange: () => new MiniRange(),
         },
+        // Публичные узлы минимального DOM: сценарии отсылок строят слой и текстовые узлы.
+        MiniElement,
+        MiniText,
+        NODE_FILTER,
   );
 
   // Ключ строки — закодированный атрибут data-task-item-key; без него ключа у строки нет.
@@ -637,6 +1478,45 @@ function createdElement(env, tag) {
     env.clicked.push(this);
     fire('click', this);
   };
+  Row.prototype.matches = function (selector) {
+    return selector.includes(ROW_QUERY);
+  };
+  // Анимации самой строки: спиннер состояния живёт на строке, а не в рамке названия.
+  Row.prototype.getAnimations = function () {
+    return animations.filter((entry) => entry.owner === this).map((entry) => entry.animation);
+  };
+  // События строки: вендор реагирует наведением и уходом, слушатели документа видят цель — саму строку.
+  Row.prototype.dispatchEvent = function (event) {
+    if (event && event.type === 'mouseenter') vendorEnter(this);
+    else if (event && event.type === 'mouseleave') vendorLeave(this);
+    fireSynthetic(event, this);
+  };
+  // Модель вендора бегущей строки: наведение строки заводит его таймер (1 с), по истечении едут две
+  // анимации — дорожка и рамка; уход и stopVendor останавливают. Таймер не идёт по времени, его
+  // запускает сценарий (vendorWait); stopVendor — вендор остановил строку без события, как смена
+  // названия или ширины.
+  let vendorTimers = [];
+  function vendorAnimate(row) {
+    if (!row.box) return;
+    Element.prototype.animate.call(row.box.track, { transform: 'translateX(-10px)' });
+    Element.prototype.animate.call(row.box, { mask: 'linear-gradient(90deg, transparent, black)' });
+  }
+  function vendorEnter(row) {
+    row.enters = (row.enters || 0) + 1;
+    if (!vendorTimers.some((timer) => timer.row === row)) vendorTimers.push({ row });
+  }
+  function vendorLeave(row) {
+    row.leaves = (row.leaves || 0) + 1;
+    vendorTimers = vendorTimers.filter((timer) => timer.row !== row);
+    vendorStop(row);
+  }
+  function vendorStop(row) {
+    if (!row.box) return;
+    // Копия: cancel снимает анимацию с массива, итерация по живому списку пропускала бы записи.
+    for (const entry of animations.slice()) {
+      if (entry.owner === row.box || entry.owner === row.box.track) entry.animation.cancel();
+    }
+  }
 
   // Кнопка шапки: класс иконки внутри или ничего.
   function Button(icon) {
@@ -717,6 +1597,14 @@ function createdElement(env, tag) {
       setTree(tasks, projects = [PROJECT]) {
         provider.memoizedProps = { value: { tree: { tasks, projects }, factTree: {} } };
       },
+      // Метод чтения артефакта в значении V4ConversationProvider: шим находит его обходом волокон по форме.
+      // Дерево, если его задал сценарий, остаётся рядом: значение меняется новой ссылкой, как в React.
+      setArtifactReader(read) {
+        const current = (provider.memoizedProps && provider.memoizedProps.value) || {};
+        provider.memoizedProps = {
+          value: { ...current, workflowRunArtifactRead: read, workflowRunArtifacts: current.workflowRunArtifacts || {} },
+        };
+      },
       // Дерева у провайдера больше нет.
       dropTree() {
         provider.memoizedProps = {};
@@ -737,14 +1625,117 @@ function createdElement(env, tag) {
     };
   }
 
-  const localStorage = {
+  // Вкладка артефакта side view: контейнер вендора с идентификаторами, телом-изображением или HTML-карточкой.
+// Шим ставит свою кнопку внутрь контейнера; сценарии находят её по ARTIFACT_BUTTON_ATTR.
+function ArtifactTab({
+  artifactId = 'art-1',
+  runId = 'run-1',
+  version = 1,
+  versionCount = 1,
+  kind = 'image',
+  title = 'diagram.png',
+  src = 'blob:https://zcode.z.ai/artifact-1',
+  mediaType = 'image/png',
+} = {}) {
+  this.artifactId = artifactId;
+  this.runId = runId;
+  this.version = version;
+  this.kind = kind;
+  this.title = title;
+  this.src = src;
+  this.mediaType = mediaType;
+  this.children = [];
+  // Контейнер вендора 4.0.0/4.2.0 несёт только идентификаторы и источник; атрибута версии у него нет.
+  this.dataset = {
+    workflowArtifactId: artifactId,
+    workflowRunId: runId,
+    artifactSource: 'journal',
+  };
+  const attrs = {
+    'data-workflow-artifact-id': artifactId,
+    'data-workflow-run-id': runId,
+    'data-artifact-source': 'journal',
+  };
+  this.getAttribute = (name) => (Object.hasOwn(attrs, name) ? attrs[name] : null);
+  this.titleNode = { textContent: title, getAttribute: () => 'workflow-artifact-title' };
+  // Одна версия — подпись «3» (artifacts.version), несколько — локализованное «v3 / 5» (artifacts.versionOf).
+  this.versionNode = {
+    textContent: versionCount > 1 ? `v${version} / ${versionCount}` : String(version),
+    getAttribute: () => 'workflow-artifact-version',
+  };
+  this.image = {
+    tag: 'img',
+    src,
+    getAttribute: (name) => {
+      if (name === 'src') return src;
+      if (name === 'data-testid') return 'workflow-artifact-image';
+      return null;
+    },
+  };
+  this.htmlCard = {
+    tag: 'div',
+    textContent: title,
+    getAttribute: (name) => (name === 'data-testid' ? 'workflow-artifact-html-card' : null),
+  };
+}
+ArtifactTab.prototype.querySelector = function (selector) {
+  if (selector.includes('workflow-artifact-image') || selector === 'img') {
+    return this.kind === 'image' ? this.image : null;
+  }
+  if (selector.includes('workflow-artifact-html-card')) return this.kind === 'html' ? this.htmlCard : null;
+  if (selector.includes('workflow-artifact-title')) return this.titleNode;
+  if (selector.includes('workflow-artifact-version')) return this.versionNode;
+  if (selector.includes(ARTIFACT_BUTTON_ATTR)) return artifactButton(this);
+  if (selector === 'button') return artifactButton(this);
+  return null;
+};
+Object.defineProperty(ArtifactTab.prototype, 'firstChild', {
+  get() {
+    return this.children[0] || null;
+  },
+});
+ArtifactTab.prototype.appendChild = function (node) {
+  node.parentNode = this;
+  this.children.push(node);
+  return node;
+};
+ArtifactTab.prototype.insertBefore = function (node) {
+  return this.appendChild(node);
+};
+ArtifactTab.prototype.removeChild = function (node) {
+  if (!this.children.includes(node)) throw new Error('узел не ребёнок вкладки артефакта');
+  this.children = this.children.filter((other) => other !== node);
+  node.parentNode = null;
+  return node;
+};
+ArtifactTab.prototype.contains = function (node) {
+  return node === this || this.children.includes(node);
+};
+
+// Кнопка шима на вкладке: атрибут ставится и через setAttribute, и как свойство dataset.
+function artifactButton(tab) {
+  const found = [];
+  const walk = (node) => {
+    if (!node) return;
+    const attr = node.getAttribute && node.getAttribute(ARTIFACT_BUTTON_ATTR);
+    const dataset = node.dataset && node.dataset.zcodeArtifactOpen;
+    if (attr !== null && attr !== undefined || dataset !== undefined) found.push(node);
+    for (const child of node.children || []) walk(child);
+  };
+  for (const child of tab.children) walk(child);
+  return found[0] || null;
+}
+
+const localStorage = {
     getItem: (key) => (Object.hasOwn(env.store, key) ? env.store[key] : null),
     setItem: (key, value) => {
       env.writes += 1;
+      env.storeWrites.push(key);
       if (env.failWrites) throw new Error('QuotaExceededError');
       env.store[key] = String(value);
     },
     removeItem: (key) => {
+      env.storeWrites.push(key);
       if (env.failWrites) throw new Error('QuotaExceededError');
       delete env.store[key];
     },
@@ -754,9 +1745,14 @@ function createdElement(env, tag) {
     this.url = url;
     this.protocols = protocols;
     this.handlers = {};
+    // Кадры, которые страница отдала в соединение: записываются как есть, включая двоичные.
+    this.sent = [];
   }
   WebSocket.prototype.addEventListener = function (type, handler) {
     (this.handlers[type] = this.handlers[type] || []).push(handler);
+  };
+  WebSocket.prototype.send = function (data) {
+    this.sent.push(data);
   };
   WebSocket.prototype.emit = function (type) {
     (this.handlers[type] || []).slice().forEach((handler) => handler({ type }));
@@ -767,10 +1763,36 @@ function createdElement(env, tag) {
   WebSocket.CLOSED = 3;
 
   function MutationObserver(callback) {
-    this.observe = () => {
-      observers.push(callback);
+    this.callback = callback;
+    this.active = false;
+    this.target = null;
+    this.options = null;
+    this.observe = (target, options) => {
+      this.target = target;
+      this.options = options || null;
+      this.active = true;
+      if (!observers.includes(this)) observers.push(this);
+    };
+    this.disconnect = () => {
+      this.active = false;
     };
   }
+
+  // Таймеры шима: сценарий видит, не осталось ли работы после выключения отсылок.
+  const liveTimeouts = new Set();
+  const shimSetTimeout = (handler, ms, ...args) => {
+    let id;
+    id = setTimeout(function () {
+      liveTimeouts.delete(id);
+      if (typeof handler === 'function') handler(...args);
+    }, ms);
+    liveTimeouts.add(id);
+    return id;
+  };
+  const shimClearTimeout = (id) => {
+    liveTimeouts.delete(id);
+    clearTimeout(id);
+  };
 
   // Шаги ожидания открытия (интервал 500 мс) в окружении с manualOpen: не идут по времени, их вызывает сценарий.
   let openSteps = [];
@@ -780,8 +1802,8 @@ function createdElement(env, tag) {
   // Таймеры шима — и глобальные, и window.*: интервал опроса индекса не идёт по времени, его шаг сохраняется в
   // env.indexTick и вызывается сценарием; шаг ожидания открытия — в env.openStep, шаг слежения — в env.directStep.
   const timers = {
-    setTimeout,
-    clearTimeout,
+    setTimeout: shimSetTimeout,
+    clearTimeout: shimClearTimeout,
     setInterval: (handler, ms) => {
       if (ms === OPEN_POLL_MS && options.manualOpen) {
         const id = `open-step-${openSteps.length}`;
@@ -807,22 +1829,77 @@ function createdElement(env, tag) {
   };
   // Стиль страницы заглушки: переменные темы — их даёт сценарий (env.pageStyle); без них проба шима не читается.
   let theme = null;
-  const window = Object.assign(listenerBag(windowListeners), {
+  // fetch(blob:) страницы: байты лежат в env.blobs, ответ даёт arrayBuffer и blob с размером и типом.
+// size можно задать отдельно: так сценарий превышения 50 МБ не держит в памяти сам файл.
+async function pageFetch(url) {
+  const key = String(url);
+  env.fetchCalls.push(key);
+  const blob = env.blobs[key];
+  if (!blob) {
+    return {
+      ok: false,
+      status: 404,
+      arrayBuffer: async () => new ArrayBuffer(0),
+      blob: async () => ({ size: 0, type: '', arrayBuffer: async () => new ArrayBuffer(0) }),
+    };
+  }
+  if (blob.delay) await wait(blob.delay);
+  const bytes = blob.bytes instanceof Uint8Array ? blob.bytes : Uint8Array.from(blob.bytes || []);
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const type = blob.type || '';
+  const size = blob.size === undefined ? bytes.length : blob.size;
+  return {
+    ok: true,
+    status: 200,
+    arrayBuffer: async () => buffer.slice(0),
+    blob: async () => ({ size, type, arrayBuffer: async () => buffer.slice(0) }),
+  };
+}
+const window = Object.assign(listenerBag(windowListeners), {
     document,
+    // Высота окна страницы: рамки названий сравниваются с ней — строка на экране или нет.
+    innerHeight: 800,
     WebSocket,
     Notification: function NativeNotification() {},
+    fetch: pageFetch,
+    btoa: (text) => Buffer.from(String(text), 'binary').toString('base64'),
+    atob: (text) => Buffer.from(String(text), 'base64').toString('binary'),
+    KeyboardEvent: function KeyboardEvent(type, init = {}) {
+      this.type = type;
+      this.key = init.key || '';
+      this.isTrusted = false;
+      // Время события — для проверки пауз между повторами.
+      this.at = clockNow;
+    },
     matchMedia: bare ? undefined : matchMedia,
     ZcodeNative: { postMessage: (raw) => env.sent.push(JSON.parse(raw)) },
+    // Таблицы шима — списки из ресурсов приложения, как их ставит нативная сторона перед шимом
+    // (ZcodeShim.tablesScript); noTables — ставки не было, tables — списки сценария.
+    ZcodeShimTables: options.noTables ? undefined : options.tables || SHIM_TABLES,
     // Вычисленный стиль: у элемента с классом — свойства этого класса из env.styles; элемент с переменной темы
     // в свойстве читает её значение из env.pageStyle.
     getComputedStyle: (node) =>
       themedStyle(node, theme, {
         ...DEFAULT_STYLE,
+        position: (node && node.position) || 'relative',
         ...(node && node.className && env.styles[node.className] ? env.styles[node.className] : undefined),
       }),
+    requestAnimationFrame: bare ? undefined : requestAnimationFrame,
+    cancelAnimationFrame: bare ? undefined : cancelAnimationFrame,
+    NodeFilter: bare ? undefined : NODE_FILTER,
     ...timers,
   });
   window.window = window;
+
+  // Событие мыши для синтетических mouseenter и mouseleave шима: важен только тип.
+  function MouseEvent(type) {
+    this.type = type;
+    this.isTrusted = false;
+  }
+  // Часы шима: Date передаётся параметром new Function и затеняет глобальный — срок повтора
+  // автопрокрутки (2,2 с) не ждётся по-настоящему, сценарий подвигает время (env.clock).
+  let clockNow = Date.now();
+  const ShimDate = { now: () => clockNow };
 
   function install() {
     // Глобалы страницы передаются параметрами: шим работает только с ними. Таймеры — те же функции, что у window:
@@ -840,6 +1917,12 @@ function createdElement(env, tag) {
       'clearTimeout',
       'setInterval',
       'clearInterval',
+      'MouseEvent',
+      'Date',
+      'fetch',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'NodeFilter',
       shim,
     )(
       window,
@@ -853,6 +1936,12 @@ function createdElement(env, tag) {
       timers.clearTimeout,
       timers.setInterval,
       timers.clearInterval,
+      MouseEvent,
+      ShimDate,
+      pageFetch,
+      bare ? undefined : requestAnimationFrame,
+      bare ? undefined : cancelAnimationFrame,
+      bare ? undefined : NODE_FILTER,
     );
   }
   install();
@@ -863,7 +1952,64 @@ function createdElement(env, tag) {
     nativeWebSocket: WebSocket,
     install,
     fire,
-    mutate: () => observers.forEach((callback) => callback([])),
+    mutate: (records) => {
+      const list = records === undefined ? [] : Array.isArray(records) ? records : [records];
+      observers.filter((observer) => observer.active).forEach((observer) => observer.callback(list));
+    },
+    // Слой сообщений отсылок: position static сценарий задаёт отдельно; scope — запасная область панели.
+    mountRefsLayer({ positioned = true, rect, scope = false, sessionId = '' } = {}) {
+      const host = new MiniElement('div', { 'data-v4-timeline-message-layer': '' });
+      host.className = 'zcode-refs-layer';
+      host.position = positioned ? 'relative' : 'static';
+      if (rect) host._rect = { ...host._rect, ...rect };
+      if (scope) {
+        const pane = new MiniElement('div', {
+          'data-session-pane-root': '',
+          'data-session-id': sessionId,
+        });
+        pane.appendChild(host);
+        document.documentElement.appendChild(pane);
+        env.refScope = pane;
+      } else {
+        document.documentElement.appendChild(host);
+      }
+      env.refLayer = host;
+      return host;
+    },
+    refElement(tag, attrs, parent, rect) {
+      const element = new MiniElement(tag, attrs);
+      if (rect) element._rect = { ...element._rect, ...rect };
+      if (parent) parent.appendChild(element);
+      return element;
+    },
+    refText(parent, text, rects) {
+      const node = new MiniText(text);
+      if (rects) node.__rects = rects.map((rect) => ({ ...rect }));
+      if (parent) parent.appendChild(node);
+      return node;
+    },
+    refOverlay() {
+      if (!env.refLayer) return null;
+      return env.refLayer.children.find((child) => child.id === 'zcode-agent-refs-layer') || null;
+    },
+    refPlaques() {
+      const overlay = env.refOverlay();
+      return overlay ? overlay.children.filter((child) => child.nodeType === 1) : [];
+    },
+    refStyle() {
+      return env.head.children.find((node) => node.id === 'zcode-agent-refs')?.textContent ?? null;
+    },
+    clickNode(node) {
+      if (!node) return;
+      if (typeof node.click === 'function') {
+        node.click();
+        return;
+      }
+      dispatchNodeEvent(node, { type: 'click', target: node, isTrusted: false });
+    },
+    frame: flushFrames,
+    pendingFrames: () => rafs.size,
+    pendingTimeouts: () => liveTimeouts.size,
     add(title, active, badge, key) {
       const row = new Row(title, active, badge, key);
       env.rows.push(row);
@@ -899,16 +2045,99 @@ function createdElement(env, tag) {
       env.moreButtons.push(button);
       return button;
     },
+    // Вкладка артефакта side view: сценарий задаёт вид (image/html), идентификаторы, версию и заголовок.
+    artifactTab(options = {}) {
+      const tab = new ArtifactTab(options);
+      env.artifactTabs.push(tab);
+      return tab;
+    },
+    // Кнопка шима на вкладке: null, пока её нет.
+    artifactButton(tab) {
+      return artifactButton(tab);
+    },
+    // Сообщения artifact в порядке отправки.
+    artifactMessages() {
+      return env.sent.filter((message) => message.m === 'artifact');
+    },
     // Один шаг ожидания открытия в окружении с manualOpen: интервал 500 мс без времени.
     openStep: () => openSteps.slice().forEach((step) => step.handler()),
     // Один шаг слежения прямого переключения в окружении с manualDirect: интервал 300 мс без времени.
     directStep: () => directSteps.slice().forEach((step) => step.handler()),
+    // Длинная строка с бегущей строкой названия: рамка .task-title-marquee с дорожкой; rect — положение
+    // рамки на экране, enters и leaves — счётчики событий строки. Спиннер состояния живёт на строке:
+    // анимации рамки и её дорожки — getAnimations рамки, спиннера — getAnimations строки.
+    marqueeRow(title, rect = { top: 10, bottom: 50 }) {
+      const row = new Row(title, false, false, null);
+      row.rect = rect;
+      row.enters = 0;
+      row.leaves = 0;
+      const track = {
+        hasAttribute: (name) => name === SCROLL_TRACK_ATTR,
+      };
+      const box = {
+        track,
+        firstElementChild: track,
+        hasAttribute: () => false,
+        getBoundingClientRect: () => row.rect,
+        closest: (selector) => (selector.includes(ROW_QUERY) ? row : null),
+        getAnimations: () =>
+          animations.filter((entry) => entry.owner === box || entry.owner === track).map((entry) => entry.animation),
+      };
+      row.box = box;
+      env.rows.push(row);
+      return row;
+    },
+    // Таймер вендора (1 с) истёк: строки едут — по две анимации на строку.
+    vendorWait() {
+      vendorTimers.slice().forEach((timer) => vendorAnimate(timer.row));
+      vendorTimers = [];
+    },
+    stopVendor(row) {
+      vendorTimers = vendorTimers.filter((timer) => timer.row !== row);
+      vendorStop(row);
+    },
+    // Подвинуть время шима: срок повтора автопрокрутки не ждётся по-настоящему.
+    clock(advance) {
+      clockNow += advance;
+    },
+    now: () => clockNow,
+    get animate() {
+      return Element.prototype.animate;
+    },
     // Плашка переподключения: true — страница не соединена, false — плашки нет.
     reconnect(shown) {
       env.reconnectNotice = shown ? {} : null;
     },
     save(title) {
       env.store[LAST_KEY] = JSON.stringify({ title });
+    },
+    // Текст черновика нового чата в хранилище вендора: пустой текст удаляет область, как запись страницы.
+    draft(text) {
+      let record = {};
+      try { record = JSON.parse(env.store[DRAFT_PROJECT_KEY] || '{}'); } catch (error) {}
+      const scopes = record && record.scopes && typeof record.scopes === 'object' ? { ...record.scopes } : {};
+      if (typeof text === 'string' && text.trim()) {
+        scopes.__draft__ = { ...(scopes.__draft__ || {}), text, updatedAt: clockNow };
+      } else {
+        delete scopes.__draft__;
+      }
+      if (Object.keys(scopes).length) env.store[DRAFT_PROJECT_KEY] = JSON.stringify({ ...record, scopes });
+      else delete env.store[DRAFT_PROJECT_KEY];
+    },
+    // Кнопка «Новый чат» списка: quiet — вендор принял нажатие, но страницу не сменил.
+    taskNewButton({ quiet = false } = {}) {
+      const button = {
+        clicks: 0,
+        click() {
+          this.clicks += 1;
+          if (quiet) return;
+          env.showPage('chat', ['.lucide-arrow-left']);
+          env.pane('draft');
+          env.mutate();
+        },
+      };
+      env.taskNew = button;
+      return button;
     },
     // Чат, открытый в момент закрытия приложения: с такой записью настройка запуска открывает его снова.
     saveOpen(key, title, session = '') {
@@ -927,8 +2156,8 @@ function createdElement(env, tag) {
     pageStyle(values) {
       theme = values;
     },
-    // Число наблюдателей мутаций, поставленных шимом: повторная настройка не должна их плодить.
-    observerCount: () => observers.length,
+    // Число живых наблюдателей мутаций: disconnect снимает наблюдателя, повторная настройка не плодит их.
+    observerCount: () => observers.filter((observer) => observer.active).length,
     listenerCount: (type) =>
       (windowListeners[type] || []).length + (documentListeners[type] || []).length,
     setHidden(hidden) {
@@ -967,20 +2196,21 @@ function notify(env, title, options) {
   return message;
 }
 
-/** Запасной путь: уведомление разбирается встроенными списками шима, id пустой. */
+/** Запасной путь: уведомление разбирается списками шима из ресурсов приложения, id пустой. */
 function expectFallback(env, note) {
   env.add('Отчёт', true);
   env.add('Альфа', true, true);
   const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт', tag: 'task-1' });
   check(!done.id, `${note}: уведомлению приписан id: ${JSON.stringify(done)}`);
   check(done.task === 'Отчёт', `${note}: название задачи не из встроенных префиксов: ${JSON.stringify(done)}`);
-  check(done.open === 1, `${note}: чат «Отчёт» не признан открытым: ${JSON.stringify(done)}`);
+  check(done.open === 0, `${note}: чат «Отчёт» признан открытым на списке: ${JSON.stringify(done)}`);
   const input = notify(env, 'Требуется ваш ответ', { body: 'Вопрос' });
-  check(!input.id && input.open === 1, `${note}: открытый чат с отметкой не распознан: ${JSON.stringify(input)}`);
-  const unknown = notify(env, 'Görev tamamlandı', { body: 'Görev: Отчёт' });
+  check(!input.id && input.open === 0, `${note}: вопрос на списке признан открытым чатом: ${JSON.stringify(input)}`);
+  // Локали 4.2.0 шим знает и без таблицы страницы: списки из ресурсов приложения стоят в окне (ZcodeShimTables).
+  const turkish = notify(env, 'Görev tamamlandı', { body: 'Görev: Отчёт' });
   check(
-    !unknown.id && !unknown.task && unknown.open === -1,
-    `${note}: новая локаль распознана без таблицы: ${JSON.stringify(unknown)}`,
+    !turkish.id && turkish.task === 'Отчёт' && turkish.open === 0,
+    `${note}: заголовок локали 4.2.0 не разобран списками из ресурсов: ${JSON.stringify(turkish)}`,
   );
 }
 
@@ -1001,8 +2231,14 @@ function session(sessionId, title, pending) {
 }
 
 const pending = (kind, interactionId, toolName) => ({ interactionId, kind, ...(toolName ? { toolName } : {}) });
-/** Задача в терминальной фазе: завершена успешно (по умолчанию), прервана или упала. */
-const finished = (sessionId, title, phase = 'completedSuccess') => ({ sessionId, title, phase });
+/** Задача в терминальной фазе: завершена успешно (по умолчанию), прервана или упала; четвёртый
+ * аргумент — фоновая работа завершённого сеанса (hasBackgroundWork индекса). */
+const finished = (sessionId, title, phase = 'completedSuccess', background = false) => ({
+  sessionId,
+  title,
+  phase,
+  ...(background ? { hasBackgroundWork: true } : {}),
+});
 /** Сообщения stats об окружении в виде «активные/требующие внимания», по порядку отправки. */
 const statsOf = (env) => env.sent.filter((message) => message.m === 'stats').map((message) => `${message.active}/${message.attention}`);
 /** Ключи хранилища с записями чисел уведомления: прежней непросмотренных и открытых ошибок. */
@@ -1012,8 +2248,24 @@ const statusesOf = (env) =>
   env.sent
     .filter((message) => message.m === 'status')
     .map((message) => message.items.map((item) => `${item.code}:${item.title}`).join(';'));
+// Сообщения order об окружении: ранги списка слежения, по порядку отправки.
+const ordersOf = (env) => env.sent.filter((message) => message.m === 'order');
+// Элементы последнего сообщения status — с признаками pin/bg, которых не видно в statusesOf.
+const statusItemsOf = (env) => (env.sent.filter((message) => message.m === 'status').at(-1) || { items: [] }).items;
+// Список слежения по задачам дерева: идентификатор и название; ранг считает шим.
+const watchTasks = (env, tasks) =>
+  env.window.ZcodeShim.watchChats(tasks.map((item) => ({ id: item.taskId, title: item.title })));
+// Идентификаторы в порядке ранга последнего сообщения order: так виден полный порядок страницы.
+const pageOrderOf = (env) => {
+  const message = ordersOf(env).at(-1);
+  if (!message) return [];
+  return message.items.slice().sort((a, b) => a.r - b.r).map((item) => item.id);
+};
 /** Сообщения link об окружении: 1 — страница соединена, 0 — нет; по порядку отправки. */
 const linksOf = (env) => env.sent.filter((message) => message.m === 'link').map((message) => message.on);
+// Сообщения link с точным состоянием транспорта страницы: «on/state» по порядку отправки; без состояния — «on/-».
+const linkStatesOf = (env) =>
+  env.sent.filter((message) => message.m === 'link').map((message) => `${message.on}/${message.state ?? '-'}`);
 // Сообщения экрана неудачи: причина либо null — экрана нет.
 const failsOf = (env) => env.sent.filter((message) => message.m === 'fail').map((message) => message.reason);
 
@@ -1021,6 +2273,12 @@ const failsOf = (env) => env.sent.filter((message) => message.m === 'fail').map(
 const notifiesOf = (env) => env.sent.filter((message) => message.m === 'notify');
 
 const times = (env, name) => env.diags().filter((other) => other === name).length;
+
+// Кадр телеметрии страницы вендора: событие в payload с типом telemetry-report.
+const telemetryFrame = (event) =>
+  JSON.stringify({ type: 'data', payload: { zcode_type: 'telemetry-report', event }, client_ts: 1 });
+// Сокет страницы через обёртку шима.
+const telemetrySocket = (env) => new env.window.WebSocket('wss://zcode.z.ai/api/v1/remote/ws2');
 
 // Сообщения style об окружении: по порядку отправки.
 const stylesOf = (env) => env.sent.filter((message) => message.m === 'style');
@@ -1084,7 +2342,7 @@ const pendingShown = (env) => {
 async function indexPage(
   shim,
   chunk,
-  { lang = 'ru-RU', store, sessions = [], status = 'live', pane = null, tree, projects } = {},
+  { lang = 'ru-RU', store, sessions = [], status = 'live', pane = null, tree, projects, config = {} } = {},
 ) {
   const env = makeEnv(shim, chunk, store ? { store } : {});
   env.lang = lang;
@@ -1092,7 +2350,7 @@ async function indexPage(
   // Дерева нет, пока сценарий его не задал: страница его ещё не построила.
   if (tree) env.reactPage().setTree(tree, projects);
   env.pane(pane);
-  env.window.ZcodeShim.configure({ bypass: false, reopen: false, allChats: true });
+  env.window.ZcodeShim.configure({ bypass: false, reopen: false, allChats: true, ...config });
   check(typeof env.indexTick === 'function', 'опрос индекса не запущен');
   await waitFor(() => env.diags().includes('strings_ready'), LOAD_TIMEOUT_MS);
   return env;
@@ -1141,6 +2399,9 @@ function task(
     at,
     unreadAt,
     archived = false,
+    pinned = false,
+    createdAt,
+    updatedAt = 0,
   } = {},
 ) {
   const live = phase || background || permissions || inputs;
@@ -1152,8 +2413,10 @@ function task(
     workspaceIdentity: '',
     title,
     ...(archived ? { archived: true } : {}),
+    ...(pinned ? { pinned: true } : {}),
+    ...(createdAt === undefined ? {} : { createdAt }),
     ...(unreadAt === undefined ? {} : { unreadAt }),
-    updatedAt: 0,
+    updatedAt,
     ...(live || at !== undefined
       ? {
           [ACTIVITY_KEY]: {
@@ -1195,6 +2458,11 @@ function task(
  * Дерево провайдера — задачи и проекты параметров: заданное setTree дерево заменяется. Журнал given пишет и
  * диагностика списка (она зовёт renderTaskHome до первого ушедшего счётчика): сценарии с тиками опроса после
  * вызова given не проверяют.
+ * transport — состояние транспорта страницы (строка автомата вендора): на волокне оболочки появляется хук магазина
+ * useSyncExternalStore — queue.value снимок отрисовки, getSnapshot читает живое значение env.transport; хук доступен
+ * как env.transportHook. decoy — перед ним хук другого магазина (строка вне списка состояний транспорта). Без
+ * transport хука нет. Секция мобильной раскладки в документе — только после env.showPage: без неё (широкое окно)
+ * волокно оболочки ищут обходом от корня.
  */
 function fiberShell(
   env,
@@ -1207,10 +2475,13 @@ function fiberShell(
     select = true,
     switcher = true,
     notify = true,
+    newTask = 'ok',
     other = 'ok',
     delay = 0,
     load = 0,
     workspace = { path: '/ws', identity: '' },
+    transport = null,
+    decoy = false,
   } = {},
 ) {
   const order = [];
@@ -1222,6 +2493,7 @@ function fiberShell(
   const switches = [];
   const workspaces = [];
   const waiting = [];
+  const created = [];
   const given = [];
   // Журнал пишет только актуальное волокно: устаревшее оставляло бы строку.
   const journal = (kind, log, value, fresh) => {
@@ -1260,6 +2532,16 @@ function fiberShell(
               journal('switching', switches, on, fresh);
             }
           : undefined,
+        onCreateTask: newTask === 'absent'
+          ? undefined
+          : (arg) => {
+              journal('create', created, arg, fresh);
+              if (!fresh) return;
+              if (newTask === 'throw') throw new Error('сбой создания черновика');
+              if (newTask === 'quiet') return;
+              env.pane('draft');
+              return newTask === 'reject' ? Promise.reject(new Error('сбой создания черновика')) : undefined;
+            },
         webRemoteControlWorkspaceSwitcher: switcher
           ? {
               updateMobileViewState: (key, taskId) => {
@@ -1326,6 +2608,24 @@ function fiberShell(
     });
   };
   const tree = provider ? { value: { tree: { tasks, projects }, factTree: {} } } : {};
+  // Хук магазина транспорта на волокне оболочки — как useSyncExternalStore в React 19: memoizedState — снимок
+  // отрисовки, queue = { value, getSnapshot } — общий у отрисовок объект, живое значение читает getSnapshot.
+  const transportHook =
+    transport === null
+      ? null
+      : {
+          memoizedState: transport,
+          baseState: null,
+          queue: { value: transport, getSnapshot: () => env.transport },
+          next: null,
+        };
+  env.transport = transport;
+  env.transportHook = transportHook;
+  // Посторонний хук — другой магазин с функцией снимка: в цепочке он стоит раньше хука транспорта.
+  const transportHooks =
+    transportHook && decoy
+      ? { memoizedState: 'light', baseState: null, queue: { value: 'light', getSnapshot: () => 'light' }, next: transportHook }
+      : transportHook;
   // Оболочка висит под общим корнем (env.react): провайдер — сосед компонента с хуками, под ним оболочка и секция.
   // От корня шим обходит дерево и находит и индекс, и дерево задач.
   const react = env.reactPage();
@@ -1335,13 +2635,14 @@ function fiberShell(
     const shell = { memoizedProps: { renderTaskHome: renderTaskHome(true) }, return: null, child: null };
     section.return = shell;
     shell.return = context;
+    shell.memoizedState = transportHooks;
     context.memoizedProps = tree;
     context.child = shell;
     shell.child = section;
     root.stateNode.current = root;
     react.setProvider(context);
     attach(section);
-    return { order, notified, selected, views, switches, workspaces, given };
+    return { order, notified, selected, views, switches, workspaces, created, given };
   }
   // Перерисовка: провайдер получил новое дерево, остальные компоненты обновления не имеют. Новое дерево
   // волокон — оно же current (stateNode.current корня): корень → копия компонента с хуками → новый провайдер с
@@ -1365,6 +2666,9 @@ function fiberShell(
     alternate: hooks,
   };
   const rootNow = { return: null, alternate: root, child: hooksNow, stateNode: root.stateNode };
+  // Хук магазина общий у обеих отрисовок: его читают и прежнее, и актуальное волокно оболочки.
+  shell.memoizedState = transportHooks;
+  shellNow.memoizedState = transportHooks;
   section.return = shell;
   context.child = shell;
   shell.child = section;
@@ -1380,7 +2684,7 @@ function fiberShell(
   root.stateNode.current = rootNow;
   react.setProvider(contextNow);
   attach(section);
-  return { order, notified, selected, views, switches, workspaces, given };
+  return { order, notified, selected, views, switches, workspaces, created, given };
 }
 
 /**
@@ -1389,11 +2693,1072 @@ function fiberShell(
  */
 function openShell(env, tasks, projects) {
   env.showPage('home');
-  fiberShell(env, { tasks, projects, workspace: { path: '/ws/proj-main', identity: '' } });
+  return fiberShell(env, { tasks, projects, workspace: { path: '/ws/proj-main', identity: '' } });
 }
+
+// --- Автоодобрение (пункт 7.45): настройки, шаги по карточке и окно подтверждения. ---
+const AUTO_PROJECT_KEY = 'local::proj-main';
+
+function autoConfig(overrides = {}) {
+  return {
+    autoApprove: {
+      fullAccess: false,
+      confirm: false,
+      workflow: false,
+      subagents: false,
+      projects: [AUTO_PROJECT_KEY],
+      ...overrides,
+    },
+  };
+}
+
+// Страница открытого чата с деревом задач и настройками автоодобрения.
+async function autoPage(shim, { tree, projects, config, store, pane = 'sess-a', sessions } = {}) {
+  return indexPage(shim, 'ready', {
+    store,
+    sessions,
+    tree: tree || [task('sess-a', 'Отчёт')],
+    projects: projects || [PROJECT],
+    pane,
+    config: config || autoConfig({ fullAccess: true, confirm: true, workflow: true, subagents: true }),
+  });
+}
+
+// Шаг проверки шима со сдвигом часов: пауза 2 с после появления карточки не ждётся по-настоящему.
+function autoStep(env) {
+  env.clock(2100);
+  env.indexTick();
+}
+
+function autoRun(env, steps = 5) {
+  for (let step = 0; step < steps; step += 1) autoStep(env);
+}
+
+// Решение и действия для одной карточки в свежем окружении.
+async function autoOutcome(shim, cardOptions, config) {
+  const env = await autoPage(shim, { config });
+  const card = env.permissionCard(cardOptions);
+  autoRun(env);
+  return { env, card, options: env.responses.map((response) => response.optionId) };
+}
+
+const autoDiags = (env) => env.sent.filter((message) => message.m === 'diag' && message.k === 'auto_approve');
+
+// --- Автоодобрение неоткрытых чатов (пункт 7.46): кандидат, снимок слоя и окружение без переключения экрана. ---
+const AUTO_PROJECTS = [{ id: 'proj-main', hostId: 'local', name: 'Проект' }];
+
+/** Payload ожидающего разрешения в снимке слоя: вид, инструмент, опции и необязательные modeSwitch/origin. */
+function autoPayload({ toolName = 'Bash', modeSwitch, origin, fullAccess = true, kind = 'permission' } = {}) {
+  const payload = { kind, toolName, options: [{ optionId: 'allowOnce', kind: 'allowOnce' }] };
+  if (fullAccess) payload.options.push({ optionId: 'fullAccess', kind: 'custom' });
+  if (typeof modeSwitch === 'string') payload.modeSwitch = modeSwitch;
+  if (origin) payload.origin = origin;
+  return payload;
+}
+
+function peekRecord(interactionId, payload) {
+  return { interactionId, kind: 'permission', payload };
+}
+
+function peekState(sessionId, records) {
+  return { status: 'live', snapshot: { sessionId, pendingInteractions: records } };
+}
+
+/**
+ * Открытый чат sess-a, готовая таблица переводов и — по умолчанию — контекст слоя данных. Кандидатов сценарий
+ * добавляет после первого шага опроса: до подключения контекста их на странице не было.
+ */
+async function elsewherePage(shim, { config, projects, store, context = true, reply } = {}) {
+  const env = await autoPage(shim, {
+    tree: [task('sess-a', 'Отчёт')],
+    projects: projects || AUTO_PROJECTS,
+    config: config || autoConfig({ fullAccess: true, confirm: true, workflow: true, subagents: true }),
+    store,
+    sessions: [session('sess-a', 'Отчёт')],
+    pane: 'sess-a',
+  });
+  const ctx = context ? env.contextProvider({ reply }) : null;
+  return { env, ctx };
+}
+
+/** Тики опроса, пока условие не станет истинным: ответ команды может прийти обещанием после шага. */
+async function tickUntil(env, predicate, { steps = 6, gap = 250, advance = 100 } = {}) {
+  for (let step = 0; step < steps; step += 1) {
+    if (predicate()) return true;
+    env.clock(advance);
+    env.indexTick();
+    if (await waitFor(predicate, gap)) return true;
+  }
+  return predicate();
+}
+
+// --- Автоодобрение с заставкой (пункт 7.47): экран-источник, цель и сообщения заставки. ---
+const approvingOf = (env) => env.sent.filter((message) => message.m === 'approving');
+const switchDiags = (env) =>
+  env.sent.filter((message) => message.m === 'diag' && message.k === 'auto_approve_switch');
+
+async function waitStrings(env) {
+  await waitFor(() => env.diags().includes('strings_ready'), LOAD_TIMEOUT_MS);
+}
+
+function approvalConfig(overrides = {}) {
+  return autoConfig({ fullAccess: true, confirm: true, workflow: true, subagents: true, ...overrides });
+}
+
+/** Экран списка с целью за строкой: контекст слоя данных на списке недоступен, часть 3 идёт через список. */
+async function approvalListPage(shim, { config, row = true } = {}) {
+  const env = makeEnv(shim, 'ready', { manualOpen: true, manualDirect: true });
+  env.reactPage().set([], 'live');
+  env.reactPage().setTree([], AUTO_PROJECTS);
+  env.showPage('home');
+  env.pane(null);
+  if (row) env.add('Соседний', false, false, '/ws/proj-main:sess-b');
+  env.window.ZcodeShim.configure({
+    bypass: false,
+    reopen: false,
+    allChats: true,
+    ...(config || approvalConfig()),
+  });
+  await waitStrings(env);
+  return env;
+}
+
+function armListTarget(env, { toolName = 'Bash' } = {}) {
+  env.reactPage().set(
+    [session('sess-b', 'Соседний', pending('permission', 'i-1', toolName))],
+    'live',
+  );
+  env.reactPage().setTree([task('sess-b', 'Соседний', { permissions: 1 })], AUTO_PROJECTS);
+  env.indexTick();
+}
+
+/**
+ * Страница чата или черновика без контекста слоя данных: часть 2 недоступна, часть 3 открывает цель напрямую.
+ * newTask — поведение onCreateTask: 'ok' показывает черновик, 'quiet' не меняет страницу, 'absent' — ручки нет.
+ */
+async function approvalChatPage(shim, { pane = 'sess-a', newTask = 'ok', config, openTask = true } = {}) {
+  const env = makeEnv(shim, 'ready', { manualOpen: true, manualDirect: true });
+  const baseTasks = openTask
+    ? [task('sess-a', 'Отчёт'), task('sess-b', 'Соседний')]
+    : [task('sess-b', 'Соседний')];
+  env.reactPage().set(openTask ? [session('sess-a', 'Отчёт')] : [], 'live');
+  env.reactPage().setTree(baseTasks, AUTO_PROJECTS);
+  const [home] = env.showPage('chat', ['.lucide-arrow-left']);
+  env.pane(pane);
+  const fibers = fiberShell(env, {
+    tasks: baseTasks,
+    projects: AUTO_PROJECTS,
+    workspace: { path: '/ws/proj-main', identity: '' },
+    newTask,
+  });
+  // Контекст слоя есть, но заглядывание не удаётся: часть 2 отмечает неудачу, и запрос уходит пути с заставкой.
+  const ctx = env.contextProvider();
+  ctx.value.layer.acquire = () => {
+    throw new Error('слой недоступен');
+  };
+  env.window.ZcodeShim.configure({
+    bypass: false,
+    reopen: false,
+    allChats: true,
+    ...(config || approvalConfig()),
+  });
+  await waitStrings(env);
+  // Первый отложенный проход шима: страница-источник названа приложению до запуска заставки.
+  await wait(200);
+  return { env, fibers, home };
+}
+
+function armChatTarget(env, { openTask = true, toolName = 'Bash' } = {}) {
+  const target = task('sess-b', 'Соседний', { permissions: 1 });
+  const tasks = openTask ? [task('sess-a', 'Отчёт'), target] : [target];
+  const sessions = openTask
+    ? [session('sess-a', 'Отчёт'), session('sess-b', 'Соседний', pending('permission', 'i-1', toolName))]
+    : [session('sess-b', 'Соседний', pending('permission', 'i-1', toolName))];
+  env.reactPage().set(sessions, 'live');
+  env.reactPage().setTree(tasks, AUTO_PROJECTS);
+  env.indexTick();
+}
+
+async function waitApprovingOn(env) {
+  const shown = await waitFor(() => approvingOf(env).some((message) => message.on === 1), 1000);
+  check(shown, `заставка не показана: ${JSON.stringify(approvingOf(env))}`);
+  return approvingOf(env);
+}
+
+/** Проходы опроса без двухсекундной паузы открытой карточки: путь заставки не должен от неё зависеть. */
+async function settleApproving(env, rounds = 6) {
+  for (let step = 0; step < rounds; step += 1) {
+    env.clock(100);
+    env.indexTick();
+    await wait(40);
+  }
+}
+
+// Окружение с загруженной таблицей переводов: настройка открытия артефактов задана, страница готова.
+async function artifactEnv(shim, openArtifacts) {
+  const env = makeEnv(shim, 'ready');
+  env.lang = 'ru-RU';
+  env.window.ZcodeShim.configure({ bypass: false, reopen: false, openArtifacts });
+  const ready = await waitFor(() => env.diags().includes('strings_ready'), LOAD_TIMEOUT_MS);
+  check(ready, `таблица переводов не загрузилась: ${env.diags()}`);
+  return env;
+}
+
+const base64 = (bytes) => Buffer.from(bytes).toString('base64');
+
+// --- 7.41: отсылки к другим чатам. Фикстуры повторяют 21 случай прототипа (check.cjs match). ---
+const REF = {
+  full: 'sess_test_aaaaaaaa-1111-2222-3333-444444444444',
+  short: 'sess_test_bbbbbbbb-1111-2222-3333-555555555555',
+  unknown: 'sess_test_cccccccc-1111-2222-3333-666666666666',
+  own: 'sess_test_dddddddd-1111-2222-3333-777777777777',
+  pairA: 'sess_test_1a2b3c4d-8888-4999-8aaa-888888888888',
+  pairB: 'sess_test_1a2b3c4d-9999-4aaa-8bbb-999999999999',
+  legacy: 'session_eeeeeeee-1111-2222-3333-888888888888',
+  twinA: 'sess_test_ffffffff-1111-2222-3333-999999999991',
+  twinB: 'sess_test_ffffffff-1111-2222-3333-999999999992',
+  long: 'sess_test_12121212-1111-2222-3333-aaaaaaaaaaaa',
+  shortTitle: 'sess_test_34343434-1111-2222-3333-bbbbbbbbbbbb',
+  control: 'sess_test_c0c0c0c0-1111-2222-3333-cccccccccccc',
+};
+const REF_TITLE = {
+  twin: 'ZCode Android: две задачи с одним названием',
+  long: 'ZCode Android: разбор моста между страницей и приложением',
+  short: 'Коротко',
+};
+const REF_TASKS = [
+  { taskId: REF.full, title: 'Задача с полной отсылкой по идентификатору' },
+  { taskId: REF.short, title: 'Задача с короткой отсылкой по идентификатору' },
+  { taskId: REF.own, title: 'ZCode Android: открытый сейчас чат' },
+  { taskId: REF.pairA, title: 'ZCode Android: первая задача пары с общим началом' },
+  { taskId: REF.pairB, title: 'ZCode Android: вторая задача пары с общим началом' },
+  { taskId: REF.legacy, title: 'Задача со старой формой идентификатора' },
+  { taskId: REF.twinA, title: REF_TITLE.twin },
+  { taskId: REF.twinB, title: REF_TITLE.twin },
+  { taskId: REF.long, title: REF_TITLE.long },
+  { taskId: REF.shortTitle, title: REF_TITLE.short },
+  { taskId: REF.control, title: 'Контрольная задача отсылок' },
+];
+const refCut = (id) => id.slice(0, 13);
+// Имя, текст, число отрезков-отсылок (без контрольной).
+const REF_CASES = [
+  ['полный идентификатор', `сессия ${REF.full} ждёт`, 1],
+  ['сокращённый со знаком многоточия', `сессия ${refCut(REF.short)}… ждёт`, 1],
+  ['сокращённый с тремя точками', `сессия ${refCut(REF.short)}... ждёт`, 1],
+  ['первые восемь знаков без знаков обрыва', `сессия ${refCut(REF.short)} ждёт`, 1],
+  ['идентификатор в скобках и с точкой', `запись (${REF.full}).`, 1],
+  ['старая форма session_', `старая ${REF.legacy} ждёт`, 1],
+  ['неизвестный идентификатор', `сессия ${REF.unknown} ждёт`, 0],
+  ['три знака после префикса', 'строка sess_0f1 не отсылка', 0],
+  ['открытый чат', `сессия ${REF.own} ждёт`, 0],
+  ['сокращённый идентификатор пары', `исследователь ${refCut(REF.pairA)}… проверяет`, 1],
+  ['полный идентификатор второй задачи пары', `исследователь ${REF.pairB} проверяет`, 1],
+  ['одно название у двух задач', `чат «${REF_TITLE.twin}» завершён`, 1],
+  ['длинное название', `чат «${REF_TITLE.long}» завершён`, 1],
+  ['короткое название', `задача ${REF_TITLE.short} завершена`, 0],
+  ['название внутри слова', `чат x${REF_TITLE.long}y завершён`, 0],
+  ['название с переносом строки внутри', `чат «${REF_TITLE.long.replace(' ', '\n')}» завершён`, 0],
+  ['идентификатор в разметке кода', `запись \`${REF.full}\` в тексте`, 1],
+  ['две отсылки в одном абзаце', `сессия ${REF.full} и чат «${REF_TITLE.long}»`, 2],
+  ['полный идентификатор в чужом слове', `xsess_${REF.full.slice(5)}x`, 0],
+  ['сокращённый идентификатор в чужом слове', `xsess_${refCut(REF.short).slice(5)}… в слове`, 0],
+  ['идентификатор после скобки и кавычки', `(${REF.full}) «${refCut(REF.short)}…»`, 2],
+];
+
+/** Окружение отсылок: дерево, открытый чат, слой сообщений; настройка chatRefs — параметром. */
+async function refsEnv(
+  shim,
+  { tasks = REF_TASKS, current = REF.own, layer = true, positioned = true, projects, config = {} } = {},
+) {
+  const env = makeEnv(shim, 'ready');
+  env.lang = 'ru-RU';
+  env.reactPage().set([], 'live');
+  env.reactPage().setTree(tasks, projects);
+  env.pane(current || null);
+  if (layer) env.mountRefsLayer({ positioned });
+  env.window.ZcodeShim.configure({ bypass: false, reopen: false, allChats: true, ...config });
+  check(typeof env.indexTick === 'function', 'опрос индекса не запущен');
+  await waitFor(() => env.diags().includes('strings_ready'), LOAD_TIMEOUT_MS);
+  return env;
+}
+
+/** Мутация страницы, затем время разбора (250 мс) и кадр сверки. */
+async function refsMutate(env, records) {
+  env.mutate(records);
+  await wait(400);
+  env.frame();
+  await wait(30);
+}
+
+const refAdded = (parent, node) => ({ target: parent, type: 'childList', addedNodes: [node], removedNodes: [] });
+const refRemoved = (parent, node) => ({ target: parent, type: 'childList', addedNodes: [], removedNodes: [node] });
+const refCharacter = (node) => ({ target: node, type: 'characterData', addedNodes: [], removedNodes: [] });
+const refAttributes = (target) => ({
+  target,
+  type: 'attributes',
+  attributeName: 'style',
+  addedNodes: [],
+  removedNodes: [],
+});
+const refIds = (items) => items.map((item) => item.id).sort();
+
+function refSearchScenarios() {
+  const scenarios = REF_CASES.map(([name, text, hits]) => [
+    `отсылки/поиск: ${name}`,
+    async (shim) => {
+      const env = await refsEnv(shim, { config: { chatRefs: true } });
+      // Контрольная отсылка в том же слое: без неё нулевой случай прошёл бы и без реализации.
+      const control = env.refText(env.refLayer, `контроль ${REF.control}`, [
+        { left: 0, top: 0, width: 10, height: 10 },
+      ]);
+      const node = env.refText(env.refLayer, text, [{ left: 20, top: 0, width: 220, height: 16 }]);
+      await refsMutate(env, [refAdded(env.refLayer, control), refAdded(env.refLayer, node)]);
+      const expected = hits + 1;
+      const actual = env.refPlaques().length;
+      check(
+        actual === expected,
+        `плашек ${actual}, ожидалось ${expected} (контрольная одна): ${name}`,
+      );
+    },
+  ]);
+  scenarios.push([
+    'отсылки/поиск: задача с негодным для моста идентификатором не помечается',
+    async (shim) => {
+      const env = await refsEnv(shim, {
+        tasks: [...REF_TASKS, { taskId: 'sess_abcd ef', title: 'Задача с негодным идентификатором' }],
+        config: { chatRefs: true },
+      });
+      const node = env.refText(env.refLayer, 'сессия sess_abcd ждёт', [
+        { left: 0, top: 0, width: 20, height: 10 },
+      ]);
+      await refsMutate(env, [refAdded(env.refLayer, node)]);
+      const actual = env.refPlaques().length;
+      check(actual === 0, `плашка негодного id: ${actual}`);
+    },
+  ]);
+  return scenarios;
+}
+
+const refShowScenarios = [
+  [
+    'отсылки/показ: плашки по прямоугольникам слоя',
+    async (shim) => {
+      const env = await refsEnv(shim, {
+        tasks: [{ taskId: REF.full, title: 'Задача с полной отсылкой по идентификатору' }],
+        config: { chatRefs: true },
+      });
+      const layer = env.refLayer;
+      layer._rect = { left: 100, top: 50, width: 300, height: 400, x: 100, y: 50 };
+      layer.clientLeft = 2;
+      const node = env.refText(layer, `сессия ${REF.full} ждёт`, [
+        { left: 110, top: 70, width: 80, height: 16 },
+        { left: 110, top: 88, width: 60, height: 16 },
+      ]);
+      await refsMutate(env, [refAdded(layer, node)]);
+      const overlay = env.refOverlay();
+      check(!!overlay, 'слой плашек не создан');
+      check(overlay.parentNode === layer, 'слой плашек не ребёнок слоя сообщений');
+      const style = env.refStyle();
+      check(typeof style === 'string' && style.includes('zcode-agent-refs-layer'), `стиль слоя: ${style}`);
+      check(style.includes('height: 0'), `высота слоя не нулевая: ${style}`);
+      check(style.includes('--color-icon-blue'), `цвет не из переменной страницы: ${style}`);
+      check(style.includes('color-mix') && style.includes('18%'), `фон плашки не 18%: ${style}`);
+      check(style.includes('box-shadow'), `нет линии снизу: ${style}`);
+      check(/transition:\s*none/.test(style), `у плашек не снят переход: ${style}`);
+      const plaques = env.refPlaques();
+      check(plaques.length === 2, `плашек ${plaques.length} вместо двух прямоугольников`);
+      const css = plaques.map((plaque) => plaque.style.cssText).join('|');
+      check(css.includes('translate(12px,22px)'), `сдвиг первой плашки: ${css}`);
+      check(css.includes('translate(12px,40px)'), `сдвиг второй плашки: ${css}`);
+      check(css.includes('width:80px') && css.includes('height:16px'), `размер плашки: ${css}`);
+      check(node.parentNode === layer, 'текстовый узел обёрнут элементом');
+    },
+  ],
+  [
+    'отсылки/показ: новейшие 40, старейшие вытесняются',
+    async (shim) => {
+      const tasks = [];
+      const ids = [];
+      for (let i = 0; i < 45; i++) {
+        const id = `sess_bulk${String(i).padStart(4, '0')}-aaaa-bbbb-cccc`;
+        ids.push(id);
+        tasks.push({ taskId: id, title: `Массовая задача номер ${i} для проверки предела` });
+      }
+      const env = await refsEnv(shim, { tasks, current: null, config: { chatRefs: true } });
+      const layer = env.refLayer;
+      const nodes = ids.map((id, i) =>
+        env.refText(layer, `узел ${i} сессия ${id}`, [{ left: i, top: 0, width: 5, height: 10 }]));
+      await refsMutate(env, nodes.map((node) => refAdded(layer, node)));
+      const plaques = env.refPlaques();
+      check(plaques.length === 40, `плашек ${plaques.length} вместо 40`);
+      const xs = plaques
+        .map((plaque) => /translate\(([-\d.]+)px/.exec(plaque.style.cssText))
+        .filter(Boolean)
+        .map((match) => Number(match[1]))
+        .sort((a, b) => a - b);
+      const expected = Array.from({ length: 40 }, (_, i) => i + 5);
+      check(
+        JSON.stringify(xs) === JSON.stringify(expected),
+        `остались не новейшие отсылки: ${JSON.stringify(xs)}`,
+      );
+    },
+  ],
+  [
+    'отсылки/показ: переписанный текст снимает устаревшую отсылку',
+    async (shim) => {
+      const env = await refsEnv(shim, {
+        tasks: [{ taskId: REF.full, title: 'Задача с полной отсылкой по идентификатору' }],
+        config: { chatRefs: true },
+      });
+      const node = env.refText(env.refLayer, `сессия ${REF.full} ждёт`, [
+        { left: 10, top: 20, width: 80, height: 16 },
+      ]);
+      await refsMutate(env, [refAdded(env.refLayer, node)]);
+      check(env.refPlaques().length === 1, `отсылка не показана: ${env.refPlaques().length}`);
+      node.data = 'обычный текст без отсылки';
+      await refsMutate(env, [refCharacter(node)]);
+      check(env.refPlaques().length === 0, `устаревшая плашка осталась: ${env.refPlaques().length}`);
+    },
+  ],
+  [
+    'отсылки/показ: стёртый текст снимает устаревшую отсылку',
+    async (shim) => {
+      const env = await refsEnv(shim, {
+        tasks: [{ taskId: REF.full, title: 'Задача с полной отсылкой по идентификатору' }],
+        config: { chatRefs: true },
+      });
+      const node = env.refText(env.refLayer, `сессия ${REF.full} ждёт`, [
+        { left: 10, top: 20, width: 80, height: 16 },
+      ]);
+      await refsMutate(env, [refAdded(env.refLayer, node)]);
+      check(env.refPlaques().length === 1, `отсылка не показана: ${env.refPlaques().length}`);
+      node.data = '';
+      await refsMutate(env, [refCharacter(node)]);
+      check(env.refPlaques().length === 0, `плашка осталась после стирания текста: ${env.refPlaques().length}`);
+    },
+  ],
+  [
+    'отсылки/показ: сдвиг хода обновляет положение плашки',
+    async (shim) => {
+      const env = await refsEnv(shim, {
+        tasks: [{ taskId: REF.full, title: 'Задача с полной отсылкой по идентификатору' }],
+        config: { chatRefs: true },
+      });
+      const turn = env.refElement('div', { 'data-v4-turn-unit': '' }, env.refLayer);
+      const row = env.refElement('div', { 'data-row-id': 'row-1' }, turn);
+      const node = env.refText(row, `сессия ${REF.full}`, [{ left: 10, top: 100, width: 80, height: 16 }]);
+      await refsMutate(env, [refAdded(env.refLayer, turn)]);
+      const before = env.refPlaques()[0]?.style.cssText || '';
+      check(before.includes('translate(10px,100px)'), `начальное положение: ${before}`);
+      node.__rects = [{ left: 10, top: 220, width: 80, height: 16 }];
+      await refsMutate(env, [refAttributes(turn)]);
+      const after = env.refPlaques()[0]?.style.cssText || '';
+      check(after.includes('translate(10px,220px)'), `плашка не сдвинулась за ходом: ${after}`);
+    },
+  ],
+  [
+    'отсылки/показ: прокрутка виртуализации заменяет плашку',
+    async (shim) => {
+      const env = await refsEnv(shim, {
+        tasks: [{ taskId: REF.full, title: 'Задача с полной отсылкой по идентификатору' }],
+        config: { chatRefs: true },
+      });
+      const layer = env.refLayer;
+      const first = env.refText(layer, `сессия ${REF.full}`, [{ left: 10, top: 10, width: 80, height: 16 }]);
+      await refsMutate(env, [refAdded(layer, first)]);
+      check(env.refPlaques().length === 1, 'первая отсылка не показана');
+      first.remove();
+      const second = env.refText(layer, `сессия ${REF.full}`, [{ left: 10, top: 300, width: 80, height: 16 }]);
+      await refsMutate(env, [
+        refRemoved(layer, first),
+        refAdded(layer, second),
+      ]);
+      const plaques = env.refPlaques();
+      check(plaques.length === 1, `плашек после замены ${plaques.length}`);
+      check(
+        (plaques[0]?.style.cssText || '').includes('translate(10px,300px)'),
+        `плашка осталась на прежнем месте: ${plaques[0]?.style.cssText}`,
+      );
+    },
+  ],
+  [
+    'отсылки/показ: static-слой не показывает и даёт ref_unavailable один раз',
+    async (shim) => {
+      const env = await refsEnv(shim, {
+        tasks: [{ taskId: REF.full, title: 'Задача с полной отсылкой по идентификатору' }],
+        positioned: false,
+        config: { chatRefs: true },
+      });
+      const node = env.refText(env.refLayer, `сессия ${REF.full} ждёт`, [
+        { left: 10, top: 20, width: 80, height: 16 },
+      ]);
+      await refsMutate(env, [refAdded(env.refLayer, node)]);
+      check(env.refPlaques().length === 0, 'плашки показаны при position: static');
+      check(times(env, 'ref_unavailable') === 1, `ref_unavailable: ${env.diags()}`);
+      env.window.ZcodeShim.configure({ chatRefs: true });
+      await refsMutate(env, [refCharacter(node)]);
+      check(times(env, 'ref_unavailable') === 1, `ref_unavailable повторён: ${env.diags()}`);
+      // Слой стал позиционированным: отсылка появляется, счётчик не повторяется.
+      env.refLayer.position = 'relative';
+      await refsMutate(env, [refAttributes(env.refLayer)]);
+      check(env.refPlaques().length === 1, 'отсылка не появилась после смены position');
+      check(times(env, 'ref_unavailable') === 1, `ref_unavailable после восстановления: ${env.diags()}`);
+    },
+  ],
+  [
+    'отсылки/показ: нет слоя — ref_unavailable один раз',
+    async (shim) => {
+      const env = await refsEnv(shim, {
+        tasks: [{ taskId: REF.full, title: 'Задача с полной отсылкой по идентификатору' }],
+        current: null,
+        layer: false,
+        config: { chatRefs: true },
+      });
+      await wait(400);
+      check(times(env, 'ref_unavailable') === 1, `ref_unavailable: ${env.diags()}`);
+      env.window.ZcodeShim.configure({ chatRefs: true });
+      await wait(400);
+      check(times(env, 'ref_unavailable') === 1, `ref_unavailable повторён: ${env.diags()}`);
+    },
+  ],
+  [
+    'отсылки/настройка: выключенная не ставит наблюдателя, таймеров и слоя; включение работает',
+    async (shim) => {
+      const env = makeEnv(shim, 'ready');
+      env.lang = 'ru-RU';
+      env.reactPage().set([], 'live');
+      env.reactPage().setTree(REF_TASKS);
+      env.pane(REF.own);
+      const layer = env.mountRefsLayer({});
+      const node = env.refText(layer, `сессия ${REF.full} ждёт`, [
+        { left: 10, top: 20, width: 80, height: 16 },
+      ]);
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false, chatRefs: false });
+      await wait(250);
+      const observersOff = env.observerCount();
+      const timeoutsOff = env.pendingTimeouts();
+      const listenersOff = [env.listenerCount('scroll'), env.listenerCount('resize')].join('/');
+      await refsMutate(env, [refAdded(layer, node)]);
+      check(env.refOverlay() === null, 'слой плашек создан при выключенной настройке');
+      check(env.refPlaques().length === 0, 'плашки показаны при выключенной настройке');
+      check(
+        env.pendingTimeouts() === timeoutsOff,
+        `выключенная настройка держит таймеры: было ${timeoutsOff}, стало ${env.pendingTimeouts()}`,
+      );
+      check(
+        [env.listenerCount('scroll'), env.listenerCount('resize')].join('/') === listenersOff,
+        'выключенная настройка держит слушатели',
+      );
+      env.window.ZcodeShim.configure({ chatRefs: true });
+      const shown = await waitFor(() => env.refPlaques().length === 1, 1500);
+      check(shown, 'включение настройки не показало отсылку');
+      const observersOn = env.observerCount();
+      const listenersOn = [env.listenerCount('scroll'), env.listenerCount('resize')].join('/');
+      check(
+        observersOn === observersOff + 1,
+        `наблюдателей при включении ${observersOn}, ожидался ${observersOff + 1}`,
+      );
+      env.window.ZcodeShim.configure({ chatRefs: true });
+      check(
+        env.observerCount() === observersOn,
+        `повторный configure плодит наблюдателя: ${env.observerCount()} вместо ${observersOn}`,
+      );
+      check(
+        [env.listenerCount('scroll'), env.listenerCount('resize')].join('/') === listenersOn,
+        'повторный configure плодит слушатели',
+      );
+      env.window.ZcodeShim.configure({ chatRefs: false });
+      await wait(100);
+      check(env.refOverlay() === null, 'выключение не сняло слой плашек');
+      check(
+        env.observerCount() === observersOff,
+        `выключение не сняло наблюдателя: ${env.observerCount()} вместо ${observersOff}`,
+      );
+      check(
+        [env.listenerCount('scroll'), env.listenerCount('resize')].join('/') === listenersOff,
+        'выключение не сняло слушатели',
+      );
+      env.window.ZcodeShim.configure({ chatRefs: true });
+      const again = await waitFor(() => env.refPlaques().length === 1, 1500);
+      check(again, 'повторное включение не восстановило показ');
+    },
+  ],
+  [
+    'отсылки/показ: текст служебных тегов не разбирается',
+    async (shim) => {
+      const env = await refsEnv(shim, {
+        tasks: [
+          { taskId: REF.full, title: 'Задача с полной отсылкой по идентификатору' },
+          { taskId: REF.control, title: 'Контрольная задача отсылок' },
+        ],
+        config: { chatRefs: true },
+      });
+      const layer = env.refLayer;
+      const control = env.refText(layer, `контроль ${REF.control}`, [
+        { left: 0, top: 0, width: 10, height: 10 },
+      ]);
+      const hidden = [];
+      for (const tag of ['script', 'style', 'noscript', 'textarea', 'svg']) {
+        const element = env.refElement(tag, {}, layer);
+        hidden.push(env.refText(element, `сессия ${REF.full}`, [{ left: 1, top: 1, width: 5, height: 5 }]));
+      }
+      await refsMutate(env, [
+        refAdded(layer, control),
+        ...hidden.map((node) => refAdded(layer, node.parentNode)),
+      ]);
+      check(
+        env.refPlaques().length === 1,
+        `служебный текст дал отсылки: плашек ${env.refPlaques().length}`,
+      );
+      // Динамически добавленный текст служебного узла и его characterData — тоже мимо разбора.
+      const dynamic = env.refText(hidden[0].parentNode, `сессия ${REF.full}`, [
+        { left: 2, top: 2, width: 5, height: 5 },
+      ]);
+      await refsMutate(env, [refAdded(hidden[0].parentNode, dynamic)]);
+      check(env.refPlaques().length === 1, 'добавленный в script текст дал отсылку');
+      dynamic.data = `сессия ${REF.full}`;
+      await refsMutate(env, [refCharacter(dynamic)]);
+      check(env.refPlaques().length === 1, 'characterData служебного узла дал отсылку');
+    },
+  ],
+];
+
+const refClickScenarios = [
+  [
+    'отсылки/нажатие: один кандидат — ref_click и открытие, страница клик не получает',
+    async (shim) => {
+      const env = await refsEnv(shim, {
+        tasks: [{ taskId: REF.full, title: 'Задача с полной отсылкой по идентификатору' }],
+        config: { chatRefs: true },
+      });
+      const node = env.refText(env.refLayer, `сессия ${REF.full} ждёт`, [
+        { left: 10, top: 20, width: 80, height: 16 },
+      ]);
+      await refsMutate(env, [refAdded(env.refLayer, node)]);
+      check(env.refPlaques().length === 1, 'отсылка не показана');
+      let pageClicks = 0;
+      env.refLayer.addEventListener('click', () => { pageClicks += 1; });
+      const opened = [];
+      const nativeOpen = env.window.ZcodeShim.open;
+      env.window.ZcodeShim.open = (request) => { opened.push(request); };
+      env.clickNode(env.refPlaques()[0]);
+      await wait(30);
+      env.window.ZcodeShim.open = nativeOpen;
+      check(times(env, 'ref_click') === 1, `ref_click: ${env.diags()}`);
+      check(times(env, 'ref_pick') === 0, `ref_pick при одном кандидате: ${env.diags()}`);
+      check(!env.sent.some((message) => message.m === 'refs'), 'ушло сообщение refs при одном кандидате');
+      check(
+        opened.length === 1 && opened[0].id === REF.full &&
+          opened[0].title === 'Задача с полной отсылкой по идентификатору',
+        `открытие чата: ${JSON.stringify(opened)}`,
+      );
+      check(pageClicks === 0, `клик по плашке ушёл странице: ${pageClicks}`);
+    },
+  ],
+  [
+    'отсылки/нажатие: несколько кандидатов — refs с проектом и ref_pick',
+    async (shim) => {
+      const projects = [{ id: 'p', hostId: 'h', name: 'Проект' }];
+      const tasks = [
+        {
+          taskId: REF.pairA,
+          title: 'ZCode Android: первая задача пары с общим началом',
+          projectId: 'p',
+          hostId: 'h',
+        },
+        {
+          taskId: REF.pairB,
+          title: 'ZCode Android: вторая задача пары с общим началом',
+          projectId: 'p',
+          hostId: 'h',
+        },
+      ];
+      const env = await refsEnv(shim, { tasks, projects, config: { chatRefs: true } });
+      const node = env.refText(env.refLayer, `исследователь ${refCut(REF.pairA)}… проверяет`, [
+        { left: 10, top: 20, width: 80, height: 16 },
+      ]);
+      await refsMutate(env, [refAdded(env.refLayer, node)]);
+      check(env.refPlaques().length === 1, 'отсылка пары не показана');
+      let pageClicks = 0;
+      env.refLayer.addEventListener('click', () => { pageClicks += 1; });
+      const opened = [];
+      const nativeOpen = env.window.ZcodeShim.open;
+      env.window.ZcodeShim.open = (request) => { opened.push(request); };
+      env.clickNode(env.refPlaques()[0]);
+      await wait(30);
+      env.window.ZcodeShim.open = nativeOpen;
+      const messages = env.sent.filter((message) => message.m === 'refs');
+      check(messages.length === 1, `сообщений refs: ${messages.length}`);
+      const items = messages[0].items;
+      check(
+        JSON.stringify(refIds(items)) === JSON.stringify([REF.pairA, REF.pairB].sort()),
+        `кандидаты: ${JSON.stringify(items)}`,
+      );
+      const titles = Object.fromEntries(items.map((item) => [item.id, item.title]));
+      check(
+        titles[REF.pairA] === 'ZCode Android: первая задача пары с общим началом' &&
+          titles[REF.pairB] === 'ZCode Android: вторая задача пары с общим началом',
+        `названия кандидатов: ${JSON.stringify(items)}`,
+      );
+      check(
+        items.every((item) => item.project === 'Проект'),
+        `проект кандидатов: ${JSON.stringify(items)}`,
+      );
+      check(times(env, 'ref_pick') === 1, `ref_pick: ${env.diags()}`);
+      check(times(env, 'ref_click') === 0, `ref_click при нескольких кандидатах: ${env.diags()}`);
+      check(opened.length === 0, `открытие при нескольких кандидатах: ${JSON.stringify(opened)}`);
+      const diag = JSON.stringify(env.sent.filter((message) => message.m === 'diag'));
+      check(
+        !diag.includes(REF.pairA) && !diag.includes(REF.pairB) && !diag.includes('Проект') &&
+          !diag.includes('ZCode Android'),
+        `названия/идентификаторы в diag: ${diag}`,
+      );
+      check(pageClicks === 0, `клик по плашке ушёл странице: ${pageClicks}`);
+    },
+  ],
+  [
+    'отсылки/нажатие: больше 24 кандидатов — не отсылка',
+    async (shim) => {
+      const shared = 'Общее длинное название для проверки предела';
+      const tasks = Array.from({ length: 25 }, (_, i) => ({
+        taskId: `sess_many${i}-aaaa-bbbb-cccc`,
+        title: shared,
+      }));
+      tasks.push({ taskId: REF.control, title: 'Контрольная задача отсылок' });
+      const env = await refsEnv(shim, { tasks, current: null, config: { chatRefs: true } });
+      const control = env.refText(env.refLayer, `контроль ${REF.control}`, [
+        { left: 0, top: 0, width: 10, height: 10 },
+      ]);
+      const node = env.refText(env.refLayer, `чат «${shared}» завершён`, [
+        { left: 20, top: 0, width: 120, height: 16 },
+      ]);
+      await refsMutate(env, [refAdded(env.refLayer, control), refAdded(env.refLayer, node)]);
+      check(
+        env.refPlaques().length === 1,
+        `25 кандидатов дали отсылку: плашек ${env.refPlaques().length}`,
+      );
+      check(times(env, 'ref_click') === 0 && times(env, 'ref_pick') === 0, `счётчики: ${env.diags()}`);
+    },
+  ],
+  [
+    'отсылки/нажатие: мимо плашки клик остаётся странице',
+    async (shim) => {
+      const env = await refsEnv(shim, {
+        tasks: [{ taskId: REF.full, title: 'Задача с полной отсылкой по идентификатору' }],
+        config: { chatRefs: true },
+      });
+      const node = env.refText(env.refLayer, `сессия ${REF.full} ждёт`, [
+        { left: 10, top: 20, width: 80, height: 16 },
+      ]);
+      await refsMutate(env, [refAdded(env.refLayer, node)]);
+      check(env.refPlaques().length === 1, 'отсылка не показана');
+      let pageClicks = 0;
+      env.refLayer.addEventListener('click', () => { pageClicks += 1; });
+      env.clickNode(env.refLayer);
+      await wait(30);
+      check(pageClicks === 1, `клик мимо плашки не дошёл до страницы: ${pageClicks}`);
+      check(times(env, 'ref_click') === 0, `ref_click при клике мимо: ${env.diags()}`);
+      check(times(env, 'ref_pick') === 0, `ref_pick при клике мимо: ${env.diags()}`);
+      check(!env.sent.some((message) => message.m === 'refs'), 'refs при клике мимо');
+    },
+  ],
+  [
+    'отсылки/нажатие: безымянный чат открывается прежним путём',
+    async (shim) => {
+      const env = await refsEnv(shim, {
+        tasks: [{ taskId: REF.full, title: '' }],
+        config: { chatRefs: true },
+      });
+      const node = env.refText(env.refLayer, `сессия ${REF.full} ждёт`, [
+        { left: 10, top: 20, width: 80, height: 16 },
+      ]);
+      await refsMutate(env, [refAdded(env.refLayer, node)]);
+      check(env.refPlaques().length === 1, 'отсылка безымянного чата не показана');
+      const opened = [];
+      const nativeOpen = env.window.ZcodeShim.open;
+      env.window.ZcodeShim.open = (request) => { opened.push(request); };
+      env.clickNode(env.refPlaques()[0]);
+      await wait(30);
+      env.window.ZcodeShim.open = nativeOpen;
+      check(times(env, 'ref_click') === 1, `ref_click: ${env.diags()}`);
+      check(times(env, 'ref_pick') === 0, `ref_pick при одном кандидате: ${env.diags()}`);
+      check(
+        opened.length === 1 && opened[0].id === REF.full && opened[0].title === '',
+        `открытие безымянного чата: ${JSON.stringify(opened)}`,
+      );
+      check(!env.sent.some((message) => message.m === 'refs'), 'refs при одном безымянном кандидате');
+    },
+  ],
+  [
+    'отсылки/нажатие: безымянный и названный — диалог, а не прямое открытие названного',
+    async (shim) => {
+      const named = 'sess_mix01-aaaa-bbbb-cccc';
+      const tasks = [
+        { taskId: 'sess_mix00-aaaa-bbbb-cccc', title: '' },
+        { taskId: named, title: 'Названный чат пары с общим началом идентификатора' },
+      ];
+      const env = await refsEnv(shim, { tasks, current: null, config: { chatRefs: true } });
+      const node = env.refText(env.refLayer, 'сессия sess_mix0… ждёт', [
+        { left: 10, top: 20, width: 80, height: 16 },
+      ]);
+      await refsMutate(env, [refAdded(env.refLayer, node)]);
+      check(env.refPlaques().length === 1, 'отсылка пары не показана');
+      const opened = [];
+      const nativeOpen = env.window.ZcodeShim.open;
+      env.window.ZcodeShim.open = (request) => { opened.push(request); };
+      env.clickNode(env.refPlaques()[0]);
+      await wait(30);
+      env.window.ZcodeShim.open = nativeOpen;
+      const messages = env.sent.filter((message) => message.m === 'refs');
+      check(messages.length === 1, `сообщений refs: ${messages.length}`);
+      check(
+        messages[0].items.length === 1 && messages[0].items[0].id === named,
+        `кандидаты диалога: ${JSON.stringify(messages[0].items)}`,
+      );
+      check(times(env, 'ref_pick') === 1, `ref_pick: ${env.diags()}`);
+      check(times(env, 'ref_click') === 0, `ref_click при нескольких кандидатах: ${env.diags()}`);
+      check(opened.length === 0, `названный чат открыт напрямую: ${JSON.stringify(opened)}`);
+    },
+  ],
+  [
+    'отсылки/нажатие: все кандидаты безымянные — открытие прежним путём',
+    async (shim) => {
+      const first = 'sess_anon0-aaaa-bbbb-cccc';
+      const tasks = [
+        { taskId: first, title: '' },
+        { taskId: 'sess_anon1-aaaa-bbbb-cccc', title: '' },
+      ];
+      const env = await refsEnv(shim, { tasks, current: null, config: { chatRefs: true } });
+      const node = env.refText(env.refLayer, 'сессия sess_anon… ждёт', [
+        { left: 10, top: 20, width: 80, height: 16 },
+      ]);
+      await refsMutate(env, [refAdded(env.refLayer, node)]);
+      check(env.refPlaques().length === 1, 'отсылка пары не показана');
+      const opened = [];
+      const nativeOpen = env.window.ZcodeShim.open;
+      env.window.ZcodeShim.open = (request) => { opened.push(request); };
+      env.clickNode(env.refPlaques()[0]);
+      await wait(30);
+      env.window.ZcodeShim.open = nativeOpen;
+      check(
+        opened.length === 1 && opened[0].id === first && opened[0].title === '',
+        `открытие безымянного чата: ${JSON.stringify(opened)}`,
+      );
+      check(times(env, 'ref_click') === 1, `ref_click: ${env.diags()}`);
+      check(!env.sent.some((message) => message.m === 'refs'), 'refs при безымянных кандидатах');
+    },
+  ],
+  [
+    'отсылки/нажатие: refs режется до длины сообщения моста',
+    async (shim) => {
+      const projects = [{ id: 'p', hostId: 'h', name: 'П'.repeat(130) }];
+      const tasks = Array.from({ length: 24 }, (_, i) => ({
+        taskId: `sess_cand${String(i).padStart(2, '0')}-aaaa-bbbb-cccc`,
+        title: `Задача-кандидат номер ${i} ${'я'.repeat(80)}`,
+        projectId: 'p',
+        hostId: 'h',
+      }));
+      const env = await refsEnv(shim, { tasks, projects, current: null, config: { chatRefs: true } });
+      const node = env.refText(env.refLayer, 'сессия sess_cand… ждёт', [
+        { left: 10, top: 20, width: 80, height: 16 },
+      ]);
+      await refsMutate(env, [refAdded(env.refLayer, node)]);
+      check(env.refPlaques().length === 1, 'отсылка кандидатов не показана');
+      env.clickNode(env.refPlaques()[0]);
+      await wait(30);
+      const messages = env.sent.filter((message) => message.m === 'refs');
+      check(messages.length === 1, `сообщений refs: ${messages.length}`);
+      const length = JSON.stringify(messages[0]).length;
+      check(length <= 4000, `длина сообщения refs ${length} больше 4000`);
+      check(
+        messages[0].items.length > 0 && messages[0].items.length < 24,
+        `записей после усечения: ${messages[0].items.length}`,
+      );
+      check(times(env, 'ref_pick') === 1, `ref_pick: ${env.diags()}`);
+    },
+  ],
+];
 
 const scenarios = [
 
+  // Пункты 7.51–7.52: кнопка на вкладке артефакта появляется только при включённой настройке.
+  [
+    'артефакт: кнопка только при настройке',
+    async (shim) => {
+      const env = await artifactEnv(shim, false);
+      const tab = env.artifactTab({ kind: 'image', title: 'diagram.png' });
+      env.mutate();
+      await wait(100);
+      check(env.artifactButton(tab) === null, 'кнопка поставлена при выключенной настройке');
+      env.window.ZcodeShim.configure({ openArtifacts: true });
+      env.mutate();
+      const shown = await waitFor(() => env.artifactButton(tab) !== null, 1000);
+      check(shown, 'кнопка не появилась после включения настройки');
+      const button = env.artifactButton(tab);
+      check(
+        button.textContent === 'Открыть артефакт',
+        `подпись кнопки не из таблицы переводов: «${button.textContent}»`,
+      );
+      env.window.ZcodeShim.configure({ openArtifacts: false });
+      env.mutate();
+      const removed = await waitFor(() => env.artifactButton(tab) === null, 1000);
+      check(removed, 'кнопка не снята после выключения настройки');
+      check(env.artifactMessages().length === 0, `ушли сообщения артефакта: ${JSON.stringify(env.artifactMessages())}`);
+    },
+  ],
+  // Изображение: байты берутся из blob по objectUrl тега img и уходят одной частью.
+  [
+    'артефакт: изображение',
+    async (shim) => {
+      const env = await artifactEnv(shim, true);
+      env.pane('sess-a');
+      const bytes = Uint8Array.from([0, 1, 2, 3, 255]);
+      const src = 'blob:https://zcode.z.ai/image-1';
+      env.blobs[src] = { bytes, type: 'image/png' };
+      const tab = env.artifactTab({ kind: 'image', title: 'diagram.png', src });
+      env.mutate();
+      const shown = await waitFor(() => env.artifactButton(tab) !== null, 1000);
+      check(shown, 'кнопка изображения не появилась');
+      env.artifactButton(tab).click();
+      const sent = await waitFor(() => env.artifactMessages().length === 1, 1000);
+      check(sent, `сообщение артефакта не ушло: ${JSON.stringify(env.sent)}`);
+      const message = env.artifactMessages()[0];
+      check(message.name === 'diagram.png', `имя файла: ${JSON.stringify(message)}`);
+      check(message.mime === 'image/png', `MIME: ${JSON.stringify(message)}`);
+      check(message.part === 0 && message.total === 1, `номера частей: ${JSON.stringify(message)}`);
+      check(message.data === base64(bytes), `байты изображения: ${message.data}`);
+      check(env.fetchCalls.join() === src, `fetch вызван не для objectUrl: ${env.fetchCalls}`);
+      check(env.diags().includes('artifact_fetch'), `нет счётчика artifact_fetch: ${env.diags()}`);
+      check(env.diags().includes('artifact_sent'), `нет счётчика artifact_sent: ${env.diags()}`);
+    },
+  ],
+  // HTML: байты читаются RPC из контекста страницы своим циклом чанков до nextOffset === null.
+  [
+    'артефакт: HTML частями',
+    async (shim) => {
+      const env = await artifactEnv(shim, true);
+      env.pane('sess-a');
+      env.reactPage();
+      const html = '<html><body><h1>Отчёт</h1><script>window.ok=1</script></body></html>';
+      const bytes = new TextEncoder().encode(html);
+      const chunk = 7;
+      env.reactPage().setArtifactReader(async (request) => {
+        env.artifactReads.push({ ...request });
+        const offset = request.offset || 0;
+        const end = Math.min(offset + chunk, bytes.length);
+        return {
+          mediaType: 'text/html',
+          totalBytes: bytes.length,
+          dataBase64: base64(bytes.slice(offset, end)),
+          nextOffset: end < bytes.length ? end : null,
+        };
+      });
+      const tab = env.artifactTab({
+        kind: 'html',
+        title: 'report.html',
+        artifactId: 'art-1',
+        runId: 'run-1',
+        version: 3,
+        versionCount: 5,
+      });
+      check(
+        tab.getAttribute('data-workflow-artifact-version') === null,
+        'харнесс моделирует атрибут версии, которого нет в бандлах вендора',
+      );
+      env.mutate();
+      const shown = await waitFor(() => env.artifactButton(tab) !== null, 1000);
+      check(shown, 'кнопка HTML не появилась');
+      env.artifactButton(tab).click();
+      const expectedParts = Math.ceil(bytes.length / chunk);
+      const sent = await waitFor(() => env.artifactMessages().length === expectedParts, 1500);
+      check(sent, `ушли не все части HTML: ${env.artifactMessages().length} из ${expectedParts}`);
+      const messages = env.artifactMessages();
+      check(
+        messages.every((message) => message.mime === 'text/html' && message.name === 'report.html'),
+        `имя или MIME HTML: ${JSON.stringify(messages)}`,
+      );
+      check(
+        messages.every((message, at) => message.part === at && message.total === expectedParts),
+        `нумерация частей: ${JSON.stringify(messages)}`,
+      );
+      const restored = Buffer.concat(messages.map((message) => Buffer.from(message.data, 'base64'))).toString();
+      check(restored === html, `HTML собран не по порядку частей: «${restored}»`);
+      const first = env.artifactReads[0] || {};
+      check(
+        first.sessionId === 'sess-a' && first.runId === 'run-1' && first.artifactId === 'art-1' &&
+          Number(first.version) === 3,
+        `идентификаторы чтения: ${JSON.stringify(first)}`,
+      );
+      check(
+        env.artifactReads.map((request) => request.offset || 0).join(',') ===
+          Array.from({ length: expectedParts }, (_, at) => at * chunk).join(','),
+        `смещения чтения: ${JSON.stringify(env.artifactReads)}`,
+      );
+    },
+  ],
+  // Повторное нажатие во время переноса игнорируется; кнопка показывает состояние загрузки и возвращается.
+  [
+    'артефакт: перенос и состояние кнопки',
+    async (shim) => {
+      const env = await artifactEnv(shim, true);
+      const bytes = Uint8Array.from([9, 8, 7, 6]);
+      const src = 'blob:https://zcode.z.ai/image-slow';
+      env.blobs[src] = { bytes, type: 'image/png', delay: 250 };
+      const tab = env.artifactTab({ kind: 'image', title: 'slow.png', src });
+      env.mutate();
+      const shown = await waitFor(() => env.artifactButton(tab) !== null, 1000);
+      check(shown, 'кнопка изображения не появилась');
+      const button = env.artifactButton(tab);
+      button.click();
+      const loading = await waitFor(() => button.textContent === 'Загрузка артефакта…', 1000);
+      check(loading, `кнопка не показала загрузку: «${button.textContent}»`);
+      button.click();
+      check(env.fetchCalls.length === 1, `повторное нажатие запустило второй перенос: ${env.fetchCalls.length}`);
+      const sent = await waitFor(() => env.artifactMessages().length === 1, 1500);
+      check(sent, 'перенос не завершился после повторного нажатия');
+      check(
+        button.textContent === 'Открыть артефакт',
+        `подпись кнопки не восстановилась: «${button.textContent}»`,
+      );
+      check(env.artifactMessages().length === 1, 'повторное нажатие дало вторую отправку');
+    },
+  ],
+  // Потолок 50 МБ: чтение отказывает, сообщения artifact не уходят, кнопка возвращается.
+  [
+    'артефакт: превышение 50 МБ',
+    async (shim) => {
+      const env = await artifactEnv(shim, true);
+      env.pane('sess-a');
+      env.reactPage();
+      env.reactPage().setArtifactReader(async (request) => {
+        env.artifactReads.push({ ...request });
+        return {
+          mediaType: 'text/html',
+          totalBytes: ARTIFACT_MAX_BYTES + 1,
+          dataBase64: '',
+          nextOffset: null,
+        };
+      });
+      const tab = env.artifactTab({ kind: 'html', title: 'huge.html' });
+      env.mutate();
+      const shown = await waitFor(() => env.artifactButton(tab) !== null, 1000);
+      check(shown, 'кнопка HTML не появилась');
+      const button = env.artifactButton(tab);
+      button.click();
+      const failed = await waitFor(() => env.diags().includes('artifact_fail'), 1000);
+      check(failed, `нет счётчика artifact_fail: ${env.diags()}`);
+      check(env.artifactMessages().length === 0, `слишком большой артефакт ушёл в мост: ${env.artifactMessages().length}`);
+      check(env.artifactReads.length === 1, `лишние чтения после отказа: ${env.artifactReads.length}`);
+      check(
+        Number((env.artifactReads[0] || {}).version) === 1,
+        `версия из одиночной подписи вкладки: ${JSON.stringify(env.artifactReads[0])}`,
+      );
+      check(
+        button.textContent === 'Открыть артефакт',
+        `кнопка не вернулась после отказа: «${button.textContent}»`,
+      );
+    },
+  ],
   // Запоминание: по атрибуту активной строки, без повторных записей, по нажатию и по смене активной строки.
   [
     'запоминание последнего чата',
@@ -1788,6 +4153,148 @@ const scenarios = [
       check(reported.join() === 'open,close', `состояния соединения в мост: ${reported}`);
     },
   ],
+  // Пункт 7.35: кадры телеметрии страницы блокируются только при включённой настройке.
+  [
+    'телеметрия: выключена — кадр уходит',
+    (shim) => {
+      const env = makeEnv(shim);
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false, blockTelemetry: false });
+      const socket = telemetrySocket(env);
+      const frame = telemetryFrame({ event_name: 'session_create' });
+      socket.send(frame);
+      check(socket.sent.length === 1 && socket.sent[0] === frame, `кадр не ушёл дословно: ${socket.sent.length}`);
+      check(times(env, 'telemetry_blocked') === 0, `счётчик при выключенной настройке: ${env.diags()}`);
+    },
+  ],
+  [
+    'телеметрия: включена — кадры не уходят',
+    (shim) => {
+      const env = makeEnv(shim);
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false, blockTelemetry: true });
+      const socket = telemetrySocket(env);
+      socket.send(telemetryFrame({ event_name: 'session_create' }));
+      socket.send(telemetryFrame({ schema_version: 1, action: 'store_view' }));
+      check(socket.sent.length === 0, `кадры телеметрии ушли в соединение: ${JSON.stringify(socket.sent)}`);
+      check(times(env, 'telemetry_blocked') === 2, `счётчик блокировок: ${env.diags()}`);
+      check(Object.hasOwn(socket, 'send'), 'send не перехвачен у экземпляра сокета');
+    },
+  ],
+  [
+    'телеметрия: прочие кадры уходят без изменений',
+    (shim) => {
+      const env = makeEnv(shim);
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false, blockTelemetry: true });
+      const socket = telemetrySocket(env);
+      const binary = Uint8Array.from([0, 1, 2, 255]);
+      const frames = [
+        JSON.stringify({ type: 'auth_init' }),
+        JSON.stringify({ type: 'pair_status_query' }),
+        JSON.stringify({ type: 'data', payload: { zcode_type: 'rpc-frame', seq: 1 } }),
+        JSON.stringify({ type: 'data', payload: { zcode_type: 'rpc-frame-ack', seq: 1 } }),
+        JSON.stringify({ type: 'data', payload: { zcode_type: 'mobile-task-view-update', seq: 2 } }),
+        JSON.stringify({ type: 'data', payload: { zcode_type: 'mobile-view-state-update' } }),
+        JSON.stringify({ type: 'data', payload: { zcode_type: 'mobile-diagnostic' } }),
+        JSON.stringify({ type: 'data', payload: { zcode_type: 'app-error' } }),
+        binary,
+        'строка без признака',
+      ];
+      frames.forEach((frame) => socket.send(frame));
+      check(socket.sent.length === frames.length, `ушло ${socket.sent.length} кадров из ${frames.length}`);
+      frames.forEach((frame, at) => {
+        check(socket.sent[at] === frame, `кадр ${at} изменён или потерян`);
+      });
+      check(times(env, 'telemetry_blocked') === 0, `счётчик на прочих кадрах: ${env.diags()}`);
+    },
+  ],
+  [
+    'телеметрия: признак внутри данных другого кадра не блокирует',
+    (shim) => {
+      const env = makeEnv(shim);
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false, blockTelemetry: true });
+      const socket = telemetrySocket(env);
+      const other = JSON.stringify({
+        type: 'data',
+        payload: { zcode_type: 'mobile-log', event: { name: 'telemetry-report' } },
+      });
+      const noPayload = JSON.stringify({ type: 'data', event: { name: 'telemetry-report' } });
+      check(
+        other.includes('"telemetry-report"') && noPayload.includes('"telemetry-report"'),
+        'контрольные кадры не содержат признак телеметрии',
+      );
+      socket.send(other);
+      socket.send(noPayload);
+      check(
+        socket.sent.length === 2 && socket.sent[0] === other && socket.sent[1] === noPayload,
+        `кадры с признаком в данных не прошли: ${JSON.stringify(socket.sent)}`,
+      );
+      check(times(env, 'telemetry_blocked') === 0, `счётчик на чужих кадрах: ${env.diags()}`);
+    },
+  ],
+  [
+    'телеметрия: битый JSON уходит как есть',
+    (shim) => {
+      const env = makeEnv(shim);
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false, blockTelemetry: true });
+      const socket = telemetrySocket(env);
+      const broken = '{"type":"data","payload":{"zcode_type":"telemetry-report"';
+      check(broken.includes('"telemetry-report"'), 'битый кадр не содержит признак телеметрии');
+      socket.send(broken);
+      check(socket.sent.length === 1 && socket.sent[0] === broken, 'битый кадр не ушёл дословно');
+      check(times(env, 'telemetry_blocked') === 0, `битый кадр заблокирован: ${env.diags()}`);
+    },
+  ],
+  [
+    'телеметрия: до configure кадр уходит',
+    (shim) => {
+      const env = makeEnv(shim);
+      const socket = telemetrySocket(env);
+      const frame = telemetryFrame({ event_name: 'session_create' });
+      socket.send(frame);
+      check(socket.sent.length === 1 && socket.sent[0] === frame, 'кадр заблокирован до configure');
+      check(times(env, 'telemetry_blocked') === 0, `счётчик до configure: ${env.diags()}`);
+    },
+  ],
+  [
+    'телеметрия: переключатель действует сразу',
+    (shim) => {
+      const env = makeEnv(shim);
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false, blockTelemetry: true });
+      const socket = telemetrySocket(env);
+      socket.send(telemetryFrame({ event_name: 'session_create' }));
+      check(socket.sent.length === 0, `первый кадр ушёл при включённой блокировке: ${socket.sent.length}`);
+      check(times(env, 'telemetry_blocked') === 1, `счётчик после первого кадра: ${env.diags()}`);
+
+      env.window.ZcodeShim.configure({ blockTelemetry: false });
+      const allowed = telemetryFrame({ event_name: 'plugin_discovery' });
+      socket.send(allowed);
+      check(
+        socket.sent.length === 1 && socket.sent[0] === allowed,
+        `после выключения кадр не ушёл: ${JSON.stringify(socket.sent)}`,
+      );
+
+      env.window.ZcodeShim.configure({ blockTelemetry: true });
+      // Объект без поля оставляет прежнее значение настройки.
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false });
+      socket.send(telemetryFrame({ event_name: 'session_create' }));
+      check(socket.sent.length === 1, `объект без поля сбросил блокировку: ${JSON.stringify(socket.sent)}`);
+      check(times(env, 'telemetry_blocked') === 2, `счётчик после повторного включения: ${env.diags()}`);
+    },
+  ],
+  [
+    'телеметрия: счётчик без содержимого',
+    (shim) => {
+      const env = makeEnv(shim);
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false, blockTelemetry: true });
+      const socket = telemetrySocket(env);
+      socket.send(telemetryFrame({ event_name: 'session_create', secret: 'в журнал не попадает' }));
+      const counters = env.sent.filter((message) => message.m === 'diag' && message.k === 'telemetry_blocked');
+      check(counters.length === 1, `сообщений счётчика: ${counters.length}`);
+      check(
+        Object.keys(counters[0]).sort().join(',') === 'k,m',
+        `в счётчике есть содержимое кадра: ${JSON.stringify(counters[0])}`,
+      );
+    },
+  ],
   // V8 держит в стеке десять кадров по умолчанию: проверка фокуса должна находить вызывающую функцию глубже.
   [
     'проверка фокуса в глубоком стеке',
@@ -1832,7 +4339,7 @@ const scenarios = [
       check(loaded && !env.diags().includes('strings_missing'), `диагностика загрузки: ${env.diags()}`);
     },
   ],
-  // Заголовок ввода локали, которой нет во встроенных списках шима, даёт open по отметкам чатов, как русский.
+  // Заголовок ввода локали 4.2.0 после загрузки таблицы даёт тот же open на списке, что русский: id из таблицы.
   [
     'заголовок ввода новой локали',
     async (shim) => {
@@ -1847,15 +4354,15 @@ const scenarios = [
         'Yanıtınız gerekiyor',
         'Plan onay bekliyor',
       ];
-      // Отметка на открытом чате — чат открыт; на закрытом — не открыт; отметок нет — неизвестно.
-      for (const [active, badge, expected] of [[true, true, 1], [false, true, 0], [false, false, -1]]) {
+      // На списке чата открытого нет: активная строка и отметка вопроса открытым чатом не считаются.
+      for (const [active, badge] of [[true, true], [false, true], [false, false]]) {
         row.active = active;
         row.badge = badge;
         const reference = openOf('Требуется ваш ответ');
-        check(reference === expected, `open русского заголовка ввода: ${reference}`);
+        check(reference === 0, `open русского заголовка ввода: ${reference}`);
         for (const title of titles) {
           const open = openOf(title);
-          check(open === expected, `open заголовка «${title}»: ${open}, у русского — ${reference}`);
+          check(open === 0, `open заголовка «${title}»: ${open}, у русского — ${reference}`);
         }
       }
     },
@@ -1893,7 +4400,8 @@ const scenarios = [
       await expectNoTable(env, 'в чанке одни приманки');
     },
   ],
-  // Импорт асинхронный: уведомление в том же тике приходит раньше таблицы и уходит без id.
+  // Импорт асинхронный: уведомление в том же тике приходит раньше таблицы и уходит без id — название дают списки
+  // из ресурсов приложения.
   [
     'уведомление до загрузки таблицы',
     async (shim) => {
@@ -1901,7 +4409,7 @@ const scenarios = [
       env.window.ZcodeShim.configure({ bypass: false, reopen: false });
       const early = notify(env, 'Görev tamamlandı', { body: 'Görev: Отчёт' });
       check(!early.id, `уведомлению до загрузки приписан id: ${JSON.stringify(early)}`);
-      check(!early.task, `название задачи до загрузки таблицы: ${JSON.stringify(early)}`);
+      check(early.task === 'Отчёт', `название задачи до загрузки таблицы: ${JSON.stringify(early)}`);
       const loaded = await waitFor(() => env.diags().includes('strings_ready'), LOAD_TIMEOUT_MS);
       const late = notify(env, 'Görev tamamlandı', { body: 'Görev: Отчёт' });
       check(late.id === 'notification.completed', `id после загрузки: ${JSON.stringify(late)}`);
@@ -1921,10 +4429,10 @@ const scenarios = [
       env.add('Альфа', true, true);
       const sibling = notify(env, 'Xx input', { body: 'Вопрос' });
       check(sibling.id === 'notification.inputRequired', `однозначный текст той же локали: ${JSON.stringify(sibling)}`);
-      check(sibling.open === 1, `открытый чат с отметкой: ${JSON.stringify(sibling)}`);
+      check(sibling.open === 0, `вопрос на списке признан открытым чатом: ${JSON.stringify(sibling)}`);
       const clash = notify(env, 'Xx pending', { body: 'Вопрос' });
       check(!clash.id, `текст двух ключей распознан: ${JSON.stringify(clash)}`);
-      check(clash.open === -1, `текст двух ключей посчитан вводом: ${JSON.stringify(clash)}`);
+      check(clash.open === 0, `текст двух ключей посчитан открытым чатом: ${JSON.stringify(clash)}`);
       check(loaded, `таблица не загрузилась: ${env.diags()}`);
     },
   ],
@@ -2305,7 +4813,7 @@ const scenarios = [
       const [message] = messages;
       check(message.id === 'notification.inputRequired', `id уведомления: ${JSON.stringify(message)}`);
       check(message.title === 'Требуется ваш ответ', `заголовок активной локали: ${JSON.stringify(message)}`);
-      check(message.body === 'Задача: Отчёт' && message.task === 'Отчёт', `текст и название: ${JSON.stringify(message)}`);
+      check(message.task === 'Отчёт', `название: ${JSON.stringify(message)}`);
       check(message.tag === 'sess-a:i-1', `тег уведомления: ${JSON.stringify(message)}`);
       check(times(env, 'index_found') === 1 && times(env, 'index_notify') === 1, `счётчики: ${env.diags()}`);
     },
@@ -2434,21 +4942,21 @@ const scenarios = [
         Object.keys(byTag).sort().join() === 'sess-new:i-4,sess-perm:i-1,sess-plan:i-2,sess-plugin:i-5',
         `уведомлённые чаты: ${Object.keys(byTag)}`,
       );
-      const line = (tag) => [byTag[tag].id, byTag[tag].title, byTag[tag].body, byTag[tag].task].join('|');
+      const line = (tag) => [byTag[tag].id, byTag[tag].title, byTag[tag].task].join('|');
       check(
-        line('sess-perm:i-1') === 'notification.permissionRequired|Требуется ваше подтверждение|Задача: Сборка|Сборка',
+        line('sess-perm:i-1') === 'notification.permissionRequired|Требуется ваше подтверждение|Сборка',
         `разрешение: ${JSON.stringify(byTag['sess-perm:i-1'])}`,
       );
       check(
-        line('sess-plan:i-2') === 'notification.planApprovalRequired|План ожидает одобрения|Просмотрите план, чтобы продолжить.|',
+        line('sess-plan:i-2') === 'notification.planApprovalRequired|План ожидает одобрения|',
         `план: ${JSON.stringify(byTag['sess-plan:i-2'])}`,
       );
       check(
-        line('sess-new:i-4') === 'notification.inputRequired|Требуется ваш ответ|Задача: Незнакомый|Незнакомый',
+        line('sess-new:i-4') === 'notification.inputRequired|Требуется ваш ответ|Незнакомый',
         `незнакомый вид: ${JSON.stringify(byTag['sess-new:i-4'])}`,
       );
       check(
-        line('sess-plugin:i-5') === 'plugin.discovery.confirmTitle|Official plugin recommendation|Задача: Плагин|Плагин',
+        line('sess-plugin:i-5') === 'plugin.discovery.confirmTitle|Official plugin recommendation|Плагин',
         `плагин: ${JSON.stringify(byTag['sess-plugin:i-5'])}`,
       );
       const seen = JSON.parse(env.store[SEEN_KEY]);
@@ -2631,7 +5139,7 @@ const scenarios = [
       long.indexTick();
       const [message] = notifiesOf(long);
       check(
-        message.body === 'Task: ' + 'y'.repeat(255) && message.task === 'y'.repeat(255),
+        message.task === 'y'.repeat(255),
         `длинное название: ${JSON.stringify(message)}`,
       );
     },
@@ -2668,7 +5176,7 @@ const scenarios = [
       const [message] = messages;
       check(message.id === 'notification.inputRequired', `id уведомления: ${JSON.stringify(message)}`);
       check(message.title === 'Требуется ваш ответ', `заголовок активной локали: ${JSON.stringify(message)}`);
-      check(message.body === 'Задача: Проверка' && message.task === 'Проверка', `текст и название: ${JSON.stringify(message)}`);
+      check(message.task === 'Проверка', `название: ${JSON.stringify(message)}`);
       check(/^sess-b:0\/1:\d+$/.test(message.tag), `тег уведомления: ${JSON.stringify(message)}`);
       check(times(env, 'tree_notify') === 1 && times(env, 'index_notify') === 0, `счётчики: ${env.diags()}`);
       check(JSON.stringify(pendingShown(env)) === '{"sess-b":"0/1"}', `запись о показанном: ${env.store[PENDING_KEY]}`);
@@ -2685,7 +5193,7 @@ const scenarios = [
       env.indexTick();
       const messages = notifiesOf(env);
       check(
-        messages.length === 1 && messages[0].body === 'Задача: Заметка' && messages[0].task === 'Заметка',
+        messages.length === 1 && messages[0].task === 'Заметка',
         `сообщений notify: ${JSON.stringify(messages)}`,
       );
     },
@@ -2707,18 +5215,18 @@ const scenarios = [
       const line = (id) => {
         const message = notifiesOf(env).find((other) => other.tag.startsWith(`${id}:`));
         return message
-          ? [message.id, message.title, message.body, message.task].join('|')
+          ? [message.id, message.title, message.task].join('|')
           : `нет уведомления: ${JSON.stringify(notifiesOf(env))}`;
       };
       check(
-        line('sess-perm') === 'notification.permissionRequired|Требуется ваше подтверждение|Задача: Сборка|Сборка',
+        line('sess-perm') === 'notification.permissionRequired|Требуется ваше подтверждение|Сборка',
         `разрешение: ${line('sess-perm')}`,
       );
       check(
-        line('sess-input') === 'notification.inputRequired|Требуется ваш ответ|Задача: Проверка|Проверка',
+        line('sess-input') === 'notification.inputRequired|Требуется ваш ответ|Проверка',
         `ответ: ${line('sess-input')}`,
       );
-      check(line('sess-blank') === 'notification.inputRequired|Требуется ваш ответ||', `без названия: ${line('sess-blank')}`);
+      check(line('sess-blank') === 'notification.inputRequired|Требуется ваш ответ|', `без названия: ${line('sess-blank')}`);
     },
   ],
   // Задача замечена по появлению или росту счётчика: повторные шаги молчат, ответ на один из вопросов — тоже.
@@ -3249,8 +5757,8 @@ const scenarios = [
     },
   ],
   // Признак «чат открыт» уведомления по дереву известен точно: его чат закрыт (открытый дерево не уведомляет).
-  // По названию в строках списка открытого пространства признак взял бы чат-тёзку. Уведомление по индексу признак
-  // считает страница — по строке списка.
+  // Уведомление по индексу признак считает так же — по панели открытого чата, а не по строке списка:
+  // активная строка — лишь последний чат, тёзка в списке чатом не считается.
   [
     'уведомление по дереву называет чат закрытым, а не чата-тёзки',
     async (shim) => {
@@ -3269,7 +5777,7 @@ const scenarios = [
       const byTree = notifiesOf(env).find((message) => message.tag.startsWith('sess-b:'));
       const byIndex = notifiesOf(env).find((message) => message.tag === 'sess-a:i-1');
       check(byTree && byTree.open === 0, `признак уведомления по дереву: ${JSON.stringify(byTree)}`);
-      check(byIndex && byIndex.open === 1, `признак уведомления по индексу: ${JSON.stringify(byIndex)}`);
+      check(byIndex && byIndex.open === 0, `признак уведомления по индексу: ${JSON.stringify(byIndex)}`);
     },
   ],
   // Хранилище держит последние сто записей по порядку появления. Объект перечисляет целочисленно-подобные ключи
@@ -3905,6 +6413,418 @@ const scenarios = [
       check(statsOf(env).join() === '2/3,4/1', `после ответов: ${JSON.stringify(statsOf(env))}`);
     },
   ],
+  // --- Завершения и ошибки чатов других рабочих пространств (пункт 7.54): шим читает дерево задач, потому что
+  // индекс открытого пространства этих чатов не знает. Отметка завершения — unreadAt, ошибки — активность.
+  [
+    'чужое завершение: новая отметка даёт одно уведомление',
+    async (shim) => {
+      const projects = [PROJECT, { id: 'site', hostId: 'local' }];
+      const calm = [task('sess-a', 'Отчёт'), task('sess-b', 'Проверка', { project: 'site' })];
+      const env = await indexPage(shim, 'ready', { tree: calm, projects });
+      env.indexTick();
+      check(notifiesOf(env).length === 0, `до завершения: ${JSON.stringify(notifiesOf(env))}`);
+      check(typeof env.store[DONE_KEY] === 'string', `первичная инициализация не записана: ${env.store[DONE_KEY]}`);
+      env.reactPage().setTree(
+        [task('sess-a', 'Отчёт'), task('sess-b', 'Проверка', { project: 'site', unreadAt: 500 })],
+        projects,
+      );
+      env.indexTick();
+      const messages = notifiesOf(env);
+      check(messages.length === 1, `сообщений notify: ${JSON.stringify(messages)}`);
+      const [message] = messages;
+      check(message.id === 'notification.completed', `id уведомления: ${JSON.stringify(message)}`);
+      check(message.title === 'Задача завершена', `заголовок: ${JSON.stringify(message)}`);
+      check(message.body === 'Задача: Проверка', `тело: ${JSON.stringify(message)}`);
+      check(message.task === 'Проверка', `название задачи: ${JSON.stringify(message)}`);
+      check(message.sid === 'sess-b', `сессия: ${JSON.stringify(message)}`);
+      check(message.open === 0, `признак открытого чата: ${JSON.stringify(message)}`);
+      check(message.tag === 'sess-b:done', `тег: ${JSON.stringify(message)}`);
+      check(message.bg === undefined, `признак фона: ${JSON.stringify(message)}`);
+      check(times(env, 'tree_done') === 1, `счётчик tree_done: ${env.diags()}`);
+      check(
+        !JSON.stringify(env.sent.filter((sent) => sent.m === 'diag')).includes('Проверка'),
+        `название чата в diag: ${JSON.stringify(env.sent.filter((sent) => sent.m === 'diag'))}`,
+      );
+      env.indexTick();
+      check(notifiesOf(env).length === 1, `повторный шаг: ${JSON.stringify(notifiesOf(env))}`);
+    },
+  ],
+  [
+    'чужое завершение: повтор, исчезновение отметки, перезагрузка и новая отметка',
+    async (shim) => {
+      const store = {};
+      const projects = [PROJECT, { id: 'site', hostId: 'local' }];
+      const calm = [task('sess-b', 'Проверка', { project: 'site' })];
+      const done = (unreadAt) => [task('sess-b', 'Проверка', { project: 'site', unreadAt })];
+      const first = await indexPage(shim, 'ready', { store, tree: calm, projects });
+      first.indexTick();
+      first.reactPage().setTree(done(500), projects);
+      first.indexTick();
+      check(notifiesOf(first).length === 1, `первое завершение: ${JSON.stringify(notifiesOf(first))}`);
+      first.indexTick();
+      check(notifiesOf(first).length === 1, `повторный шаг: ${JSON.stringify(notifiesOf(first))}`);
+      // Отметка исчезла и вернулась той же: запись не снимается, повторного уведомления нет.
+      first.reactPage().setTree(calm, projects);
+      first.indexTick();
+      first.reactPage().setTree(done(500), projects);
+      first.indexTick();
+      check(notifiesOf(first).length === 1, `возврат той же отметки: ${JSON.stringify(notifiesOf(first))}`);
+      // Перезагрузка читает то же хранилище — повтора нет.
+      const second = await indexPage(shim, 'ready', { store, tree: done(500), projects });
+      second.indexTick();
+      check(notifiesOf(second).length === 0, `после перезагрузки: ${JSON.stringify(notifiesOf(second))}`);
+      // Новая отметка — второе уведомление.
+      second.reactPage().setTree(done(501), projects);
+      second.indexTick();
+      check(notifiesOf(second).length === 1, `новая отметка: ${JSON.stringify(notifiesOf(second))}`);
+    },
+  ],
+  [
+    'чужое завершение: первый запуск фиксирует текущие отметки без показа',
+    async (shim) => {
+      const store = {};
+      const projects = [PROJECT, { id: 'site', hostId: 'local' }];
+      const env = await indexPage(shim, 'ready', {
+        store,
+        tree: [
+          task('sess-b', 'Проверка', { project: 'site', unreadAt: 500 }),
+          task('sess-c', 'Сборка', { project: 'site', phase: 'error', at: 100 }),
+        ],
+        projects,
+      });
+      env.indexTick();
+      check(notifiesOf(env).length === 0, `уведомления при первом запуске: ${JSON.stringify(notifiesOf(env))}`);
+      check(
+        typeof store[DONE_KEY] === 'string' && store[DONE_KEY].length > 2,
+        `первичная инициализация не записана: ${store[DONE_KEY]}`,
+      );
+      // Отметки изменились после базового снимка — уведомления пошли.
+      env.reactPage().setTree(
+        [
+          task('sess-b', 'Проверка', { project: 'site', unreadAt: 501 }),
+          task('sess-c', 'Сборка', { project: 'site', phase: 'error', at: 200 }),
+        ],
+        projects,
+      );
+      env.indexTick();
+      check(notifiesOf(env).length === 2, `новые отметки: ${JSON.stringify(notifiesOf(env))}`);
+    },
+  ],
+  [
+    'чужое завершение: индекс, открытый чат, архив и удалённый проект молчат',
+    async (shim) => {
+      const projects = [PROJECT, { id: 'site', hostId: 'local' }];
+      const calm = [
+        task('sess-a', 'Отчёт'),
+        task('sess-open', 'Текущий', { project: 'site' }),
+        task('sess-arch', 'Архив', { project: 'site', archived: true }),
+        task('sess-del', 'Удалённый', { project: 'gone' }),
+        task('sess-ok', 'Чужой', { project: 'site' }),
+      ];
+      const env = await indexPage(shim, 'ready', {
+        sessions: [session('sess-a', 'Отчёт')],
+        tree: calm,
+        projects,
+      });
+      openShell(env, calm, projects);
+      env.pane('sess-open');
+      env.indexTick();
+      env.reactPage().setTree(
+        [
+          task('sess-a', 'Отчёт', { unreadAt: 500 }),
+          task('sess-open', 'Текущий', { project: 'site', phase: 'error', at: 10 }),
+          task('sess-arch', 'Архив', { project: 'site', unreadAt: 500, archived: true }),
+          task('sess-del', 'Удалённый', { project: 'gone', unreadAt: 500 }),
+          task('sess-ok', 'Чужой', { project: 'site', unreadAt: 500 }),
+        ],
+        projects,
+      );
+      env.indexTick();
+      const messages = notifiesOf(env);
+      check(messages.length === 1, `сообщений notify: ${JSON.stringify(messages)}`);
+      check(messages[0].sid === 'sess-ok', `уведомил не тот чат: ${JSON.stringify(messages)}`);
+      check(
+        times(env, 'tree_done') === 1 && times(env, 'tree_error') === 0,
+        `счётчики: ${env.diags()}`,
+      );
+    },
+  ],
+  [
+    'чужое завершение: ошибка уведомляет один раз, новый эпизод после running — снова',
+    async (shim) => {
+      const projects = [PROJECT, { id: 'site', hostId: 'local' }];
+      const running = (at) => [task('sess-b', 'Сборка', { project: 'site', phase: 'running', at })];
+      const failed = (at) => [task('sess-b', 'Сборка', { project: 'site', phase: 'error', at })];
+      const env = await indexPage(shim, 'ready', { tree: running(100), projects });
+      env.indexTick();
+      env.reactPage().setTree(failed(200), projects);
+      env.indexTick();
+      let messages = notifiesOf(env);
+      check(messages.length === 1, `первая ошибка: ${JSON.stringify(messages)}`);
+      check(messages[0].id === 'notification.error', `id: ${JSON.stringify(messages[0])}`);
+      check(messages[0].title === 'Ошибка в задаче', `заголовок: ${JSON.stringify(messages[0])}`);
+      check(messages[0].body === 'Задача: Сборка', `тело: ${JSON.stringify(messages[0])}`);
+      check(messages[0].tag === 'sess-b:error', `тег: ${JSON.stringify(messages[0])}`);
+      check(messages[0].bg === undefined, `признак фона: ${JSON.stringify(messages[0])}`);
+      env.indexTick();
+      check(notifiesOf(env).length === 1, `повтор ошибки: ${JSON.stringify(notifiesOf(env))}`);
+      // Новый запуск и новое падение — новый эпизод.
+      env.reactPage().setTree(running(300), projects);
+      env.indexTick();
+      env.reactPage().setTree(failed(400), projects);
+      env.indexTick();
+      messages = notifiesOf(env);
+      check(messages.length === 2, `новый эпизод: ${JSON.stringify(messages)}`);
+      check(times(env, 'tree_error') === 2, `счётчик tree_error: ${env.diags()}`);
+    },
+  ],
+  [
+    'чужое завершение: фоновая работа даёт bg из дерева, а не из одноимённого сеанса',
+    async (shim) => {
+      const projects = [PROJECT, { id: 'site', hostId: 'local' }];
+      const env = await indexPage(shim, 'ready', {
+        sessions: [{ ...session('sess-x', 'Отчёт'), phase: 'completedSuccess' }],
+        tree: [task('sess-b', 'Отчёт', { project: 'site', phase: 'running', at: 100 })],
+        projects,
+      });
+      env.indexTick();
+      env.reactPage().setTree(
+        [task('sess-b', 'Отчёт', { project: 'site', phase: 'completedSuccess', background: true, at: 200, unreadAt: 500 })],
+        projects,
+      );
+      env.indexTick();
+      const messages = notifiesOf(env);
+      check(messages.length === 1, `сообщений notify: ${JSON.stringify(messages)}`);
+      check(messages[0].bg === 1, `признак фона не из дерева: ${JSON.stringify(messages[0])}`);
+      check(times(env, 'done_busy') === 1, `счётчик done_busy: ${env.diags()}`);
+      check(times(env, 'done_unmatched') === 0, `счётчик done_unmatched: ${env.diags()}`);
+    },
+  ],
+  [
+    'чужое завершение: одноимённый сеанс индекса не даёт чужого фона и done_unmatched',
+    async (shim) => {
+      const projects = [PROJECT, { id: 'site', hostId: 'local' }];
+      const env = await indexPage(shim, 'ready', {
+        sessions: [{ ...session('sess-x', 'Отчёт'), phase: 'error', hasBackgroundWork: true }],
+        tree: [task('sess-b', 'Отчёт', { project: 'site' })],
+        projects,
+      });
+      env.indexTick();
+      env.reactPage().setTree([task('sess-b', 'Отчёт', { project: 'site', unreadAt: 500 })], projects);
+      env.indexTick();
+      const messages = notifiesOf(env);
+      check(messages.length === 1, `сообщений notify: ${JSON.stringify(messages)}`);
+      check(messages[0].bg === undefined, `чужой признак фона: ${JSON.stringify(messages[0])}`);
+      check(times(env, 'done_busy') === 0, `счётчик done_busy: ${env.diags()}`);
+      check(times(env, 'done_unmatched') === 0, `счётчик done_unmatched: ${env.diags()}`);
+    },
+  ],
+  [
+    'чужое завершение: выключенная настройка всех чатов его не глушит',
+    async (shim) => {
+      const projects = [PROJECT, { id: 'site', hostId: 'local' }];
+      const env = await indexPage(shim, 'ready', {
+        tree: [task('sess-b', 'Проверка', { project: 'site' })],
+        projects,
+        config: { allChats: false },
+      });
+      env.indexTick();
+      env.reactPage().setTree([task('sess-b', 'Проверка', { project: 'site', unreadAt: 500 })], projects);
+      env.indexTick();
+      const messages = notifiesOf(env);
+      check(messages.length === 1, `сообщений notify: ${JSON.stringify(messages)}`);
+      check(messages[0].sid === 'sess-b', `уведомление: ${JSON.stringify(messages)}`);
+    },
+  ],
+  [
+    'чужое завершение: неготовая таблица переводов откладывает показ без записи отметки',
+    async (shim) => {
+      const store = {};
+      const projects = [PROJECT, { id: 'site', hostId: 'local' }];
+      const calm = [task('sess-b', 'Проверка', { project: 'site' })];
+      const done = [task('sess-b', 'Проверка', { project: 'site', unreadAt: 500 })];
+      // Первый запуск на готовой таблице: хранилище инициализировано базовым снимком.
+      const first = await indexPage(shim, 'ready', { store, tree: calm, projects });
+      first.indexTick();
+      check(typeof store[DONE_KEY] === 'string', `первичная инициализация не записана: ${store[DONE_KEY]}`);
+      // Таблица не загрузилась: отметка появилась, но показа и записи нет.
+      const waiting = makeEnv(shim, 'missing', { store });
+      waiting.lang = 'ru-RU';
+      waiting.reactPage().set([], 'live');
+      waiting.reactPage().setTree(done, projects);
+      waiting.pane(null);
+      waiting.window.ZcodeShim.configure({ bypass: false, reopen: false, allChats: true });
+      await waitFor(() => waiting.diags().includes('strings_missing'), LOAD_TIMEOUT_MS);
+      const before = store[DONE_KEY];
+      waiting.indexTick();
+      check(notifiesOf(waiting).length === 0, `показ без таблицы: ${JSON.stringify(notifiesOf(waiting))}`);
+      check(store[DONE_KEY] === before, `отметка записана без таблицы: ${store[DONE_KEY]}`);
+      // Таблица готова на следующей странице: отметка новая — уведомление уходит.
+      const ready = await indexPage(shim, 'ready', { store, tree: done, projects });
+      ready.indexTick();
+      const messages = notifiesOf(ready);
+      check(messages.length === 1, `показ после готовности таблицы: ${JSON.stringify(messages)}`);
+      check(messages[0].sid === 'sess-b', `уведомление: ${JSON.stringify(messages)}`);
+    },
+  ],
+  [
+    'чужое завершение: одноимённые чаты разных пространств дают два уведомления',
+    async (shim) => {
+      const projects = [PROJECT, { id: 'site', hostId: 'local' }, { id: 'cook', hostId: 'local' }];
+      const calm = [
+        task('sess-b', 'Отчёт', { project: 'site' }),
+        task('sess-c', 'Отчёт', { project: 'cook' }),
+      ];
+      const env = await indexPage(shim, 'ready', { tree: calm, projects });
+      openShell(env, calm, projects);
+      env.indexTick();
+      env.reactPage().setTree(
+        [
+          task('sess-b', 'Отчёт', { project: 'site', unreadAt: 500 }),
+          task('sess-c', 'Отчёт', { project: 'cook', unreadAt: 500 }),
+        ],
+        projects,
+      );
+      env.indexTick();
+      const messages = notifiesOf(env);
+      check(messages.length === 2, `сообщений notify: ${JSON.stringify(messages)}`);
+      check(
+        messages.map((message) => message.sid).sort().join() === 'sess-b,sess-c',
+        `сессии: ${JSON.stringify(messages)}`,
+      );
+      check(
+        messages.map((message) => message.tag).sort().join() === 'sess-b:done,sess-c:done',
+        `теги: ${JSON.stringify(messages)}`,
+      );
+      check(
+        messages.every((message) => message.task === 'Отчёт' && message.body === 'Задача: Отчёт'),
+        `названия: ${JSON.stringify(messages)}`,
+      );
+    },
+  ],
+  [
+    'чужое завершение: вытеснение из хранилища не повторяет показ',
+    async (shim) => {
+      const store = {};
+      const projects = [PROJECT, { id: 'site', hostId: 'local' }];
+      const many = Array.from(
+        { length: 1001 },
+        (_, at) => task(`sess-${at}`, `Задача ${at}`, { project: 'site', unreadAt: 1000 + at }),
+      );
+      const env = await indexPage(shim, 'ready', { store, tree: many, projects });
+      env.indexTick();
+      check(notifiesOf(env).length === 0, `уведомления при первом запуске: ${JSON.stringify(notifiesOf(env))}`);
+      const saved = JSON.parse(store[DONE_KEY]);
+      check(saved.items.length === 1000, `записей в хранилище: ${saved.items.length}`);
+      check(!saved.items.some(([id]) => id === 'sess-0'), `вытеснена не самая старая: ${saved.items[0]}`);
+      // Вытесненная запись остаётся в памяти страницы: повторный шаг молчит.
+      env.indexTick();
+      check(notifiesOf(env).length === 0, `вытесненная запись уведомила: ${JSON.stringify(notifiesOf(env))}`);
+      // Новая отметка той же задачи — новое уведомление, запись возвращается в хранилище.
+      const changed = many.slice();
+      changed[0] = task('sess-0', 'Задача 0', { project: 'site', unreadAt: 2000 });
+      env.reactPage().setTree(changed, projects);
+      env.indexTick();
+      const messages = notifiesOf(env);
+      check(messages.length === 1 && messages[0].sid === 'sess-0', `новая отметка: ${JSON.stringify(messages)}`);
+    },
+  ],
+  [
+    'чужое завершение: без заголовка в таблице остаётся только счётчик, отметка не пишется',
+    async (shim) => {
+      const store = {};
+      const projects = [PROJECT, { id: 'site', hostId: 'local' }];
+      const calm = [task('sess-b', 'Проверка', { project: 'site' })];
+      const done = [task('sess-b', 'Проверка', { project: 'site', unreadAt: 500 })];
+      const env = await indexPage(shim, 'noDone', { lang: 'en-US', store, tree: calm, projects });
+      env.indexTick();
+      const baseline = store[DONE_KEY];
+      env.reactPage().setTree(done, projects);
+      env.indexTick();
+      check(notifiesOf(env).length === 0, `сообщений notify: ${JSON.stringify(notifiesOf(env))}`);
+      check(times(env, 'tree_done_no_text') === 1, `счётчик tree_done_no_text: ${env.diags()}`);
+      check(store[DONE_KEY] === baseline, `отметка записана без текста: ${store[DONE_KEY]}`);
+      // Повтор того же шага не спамит счётчиком.
+      env.indexTick();
+      check(times(env, 'tree_done_no_text') === 1, `повтор счётчика: ${env.diags()}`);
+      // Перезагрузка с полной таблицей: отметки в хранилище нет — событие не потеряно.
+      const ready = await indexPage(shim, 'ready', { store, tree: done, projects });
+      ready.indexTick();
+      const messages = notifiesOf(ready);
+      check(messages.length === 1 && messages[0].sid === 'sess-b', `показ после перезагрузки: ${JSON.stringify(messages)}`);
+    },
+  ],
+  [
+    'чужое завершение: записанная отметка не зовёт renderTaskHome на каждом шаге',
+    async (shim) => {
+      const projects = [PROJECT, { id: 'site', hostId: 'local' }];
+      const done = [task('sess-b', 'Проверка', { project: 'site', unreadAt: 500 })];
+      const env = await indexPage(shim, 'ready', { tree: done, projects });
+      const shell = openShell(env, done, projects);
+      env.indexTick();
+      const afterInit = shell.given.length;
+      // Отметка уже в хранилище: ключ открытого пространства (вендорский renderTaskHome) не нужен.
+      env.indexTick();
+      check(shell.given.length === afterInit, `renderTaskHome на повторном шаге: +${shell.given.length - afterInit}`);
+      // Новая отметка доходит до границы — ключ нужен.
+      env.reactPage().setTree([task('sess-b', 'Проверка', { project: 'site', unreadAt: 501 })], projects);
+      env.indexTick();
+      check(shell.given.length === afterInit + 1, `renderTaskHome на новой отметке: +${shell.given.length - afterInit}`);
+      check(notifiesOf(env).length === 1, `уведомление: ${JSON.stringify(notifiesOf(env))}`);
+      env.indexTick();
+      check(shell.given.length === afterInit + 1, `renderTaskHome после показа: +${shell.given.length - afterInit}`);
+    },
+  ],
+  [
+    'чужое завершение: завершение при открытом чате не уведомляет после ухода из него',
+    async (shim) => {
+      const projects = [PROJECT, { id: 'site', hostId: 'local' }];
+      const calm = [task('sess-b', 'Проверка', { project: 'site' })];
+      const env = await indexPage(shim, 'ready', { tree: calm, projects });
+      openShell(env, calm, projects);
+      env.pane('sess-b');
+      env.indexTick();
+      env.reactPage().setTree([task('sess-b', 'Проверка', { project: 'site', unreadAt: 500 })], projects);
+      env.indexTick();
+      check(notifiesOf(env).length === 0, `показ при открытом чате: ${JSON.stringify(notifiesOf(env))}`);
+      env.pane(null);
+      env.indexTick();
+      check(notifiesOf(env).length === 0, `показ после ухода из чата: ${JSON.stringify(notifiesOf(env))}`);
+      // Новая отметка после ухода — уведомление.
+      env.reactPage().setTree([task('sess-b', 'Проверка', { project: 'site', unreadAt: 501 })], projects);
+      env.indexTick();
+      check(notifiesOf(env).length === 1, `новая отметка: ${JSON.stringify(notifiesOf(env))}`);
+    },
+  ],
+  [
+    'чужое завершение: задача без названия не уведомляет, появившееся название даёт событие',
+    async (shim) => {
+      const store = {};
+      const projects = [PROJECT, { id: 'site', hostId: 'local' }];
+      const env = await indexPage(shim, 'ready', {
+        store,
+        tree: [task('sess-b', '', { project: 'site' })],
+        projects,
+      });
+      env.indexTick();
+      const baseline = store[DONE_KEY];
+      env.reactPage().setTree([task('sess-b', '', { project: 'site', unreadAt: 500 })], projects);
+      env.indexTick();
+      check(notifiesOf(env).length === 0, `уведомление без названия: ${JSON.stringify(notifiesOf(env))}`);
+      check(times(env, 'tree_done_no_text') === 1, `счётчик: ${env.diags()}`);
+      check(store[DONE_KEY] === baseline, `отметка записана без названия: ${store[DONE_KEY]}`);
+      env.indexTick();
+      check(times(env, 'tree_done_no_text') === 1, `повтор счётчика: ${env.diags()}`);
+      // Название появилось при той же отметке — событие не потеряно.
+      env.reactPage().setTree([task('sess-b', 'Проверка', { project: 'site', unreadAt: 500 })], projects);
+      env.indexTick();
+      const messages = notifiesOf(env);
+      check(
+        messages.length === 1 && messages[0].task === 'Проверка',
+        `уведомление после названия: ${JSON.stringify(messages)}`,
+      );
+    },
+  ],
   // Чат окончен вне открытого чата: компьютер поставил отметку unreadAt — завершение непросмотрено, пока чат не
   // откроют. Своей записи в localStorage число не держит.
   [
@@ -4019,6 +6939,8 @@ const scenarios = [
     'числа уходят при изменении и один раз на первом шаге',
     async (shim) => {
       const env = await indexPage(shim, 'ready', { tree: [task('sess-a', 'Отчёт', { phase: 'running' })] });
+      // Первый шаг — первичная инициализация хранилища завершений: она пишет один раз, дальше шаги молчат.
+      env.indexTick();
       const writes = env.writes;
       for (let step = 0; step < 3; step += 1) env.indexTick();
       check(statsOf(env).join() === '1/0', `числа без изменений: ${JSON.stringify(statsOf(env))}`);
@@ -4453,6 +7375,214 @@ const scenarios = [
       env.mobileViewport = true;
       env.indexTick();
       check(linksOf(env).join() === '1,0', `телефонная раскладка без оболочки не названа потерянной: ${JSON.stringify(linksOf(env))}`);
+    },
+  ],
+  // Состояние транспорта страницы: мобильная оболочка читает внешний магазин хуком useSyncExternalStore
+  // (fiberShell с transport), шим передаёт его с сообщением link. Связь с компьютером есть только в paired;
+  // suspended — страница скрыта и держит сокет, потери нет. Без хука действует прежнее правило по плашке.
+  [
+    'состояние транспорта прочитано из хука оболочки',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready');
+      env.showPage('home');
+      fiberShell(env, { transport: 'paired' });
+      for (let step = 0; step < 5; step += 1) env.indexTick();
+      check(linkStatesOf(env).join() === '1/paired', `состояние транспорта не прочитано: ${JSON.stringify(linkStatesOf(env))}`);
+    },
+  ],
+  [
+    'снимок читается живым, а не по значению отрисовки',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready');
+      env.showPage('home');
+      fiberShell(env, { transport: 'paired' });
+      for (let step = 0; step < 5; step += 1) env.indexTick();
+      // Магазин сменился без перерисовки: значение отрисовки ещё paired, живое чтение — reconnecting.
+      env.transport = 'reconnecting';
+      env.indexTick();
+      check(
+        linkStatesOf(env).join() === '1/paired,0/reconnecting',
+        `живое значение магазина не прочитано: ${JSON.stringify(linkStatesOf(env))}`,
+      );
+    },
+  ],
+  [
+    'authenticating без плашки — связи нет',
+    async (shim) => {
+      // Сокет открыт, реле ещё не ответило: плашки нет, правило по оболочке назвало бы соединение имеющимся.
+      const env = await indexPage(shim, 'ready');
+      env.showPage('home');
+      fiberShell(env, { transport: 'authenticating' });
+      for (let step = 0; step < 5; step += 1) env.indexTick();
+      check(linkStatesOf(env).join() === '0/authenticating', `authenticating назван соединением: ${JSON.stringify(linkStatesOf(env))}`);
+    },
+  ],
+  [
+    'waiting без плашки — связи нет',
+    async (shim) => {
+      // Телефон у реле, компьютера у реле нет: по плашке потеря не видна (путь V спецификации 7.24).
+      const env = await indexPage(shim, 'ready');
+      env.showPage('home');
+      fiberShell(env, { transport: 'waiting' });
+      for (let step = 0; step < 5; step += 1) env.indexTick();
+      check(linkStatesOf(env).join() === '0/waiting', `waiting назван соединением: ${JSON.stringify(linkStatesOf(env))}`);
+    },
+  ],
+  [
+    'suspended считается соединением',
+    async (shim) => {
+      // Страница скрыта и держит сокет: связь не проверяется, потери нет.
+      const env = await indexPage(shim, 'ready');
+      env.showPage('home');
+      fiberShell(env, { transport: 'suspended' });
+      for (let step = 0; step < 5; step += 1) env.indexTick();
+      check(linkStatesOf(env).join() === '1/suspended', `suspended назван потерей: ${JSON.stringify(linkStatesOf(env))}`);
+    },
+  ],
+  [
+    'error при нарисованной оболочке — связи нет',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready');
+      env.showPage('home');
+      fiberShell(env, { transport: 'error' });
+      for (let step = 0; step < 5; step += 1) env.indexTick();
+      check(linkStatesOf(env).join() === '0/error', `необратимая неудача названа соединением: ${JSON.stringify(linkStatesOf(env))}`);
+      // Конфликт сессий — та же необратимая неудача с другим состоянием.
+      env.transport = 'kicked';
+      env.indexTick();
+      check(linkStatesOf(env).join() === '0/error,0/kicked', `конфликт сессий не ушёл состоянием: ${JSON.stringify(linkStatesOf(env))}`);
+    },
+  ],
+  [
+    'промежуточные состояния уходят в мост',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready');
+      env.showPage('home');
+      fiberShell(env, { transport: 'paired' });
+      for (let step = 0; step < 5; step += 1) env.indexTick();
+      // Разрыв: пауза и попытка, сокет открыт, реле ждёт компьютер — флаг один, состояния разные.
+      for (const state of ['reconnecting', 'authenticating', 'waiting']) {
+        env.transport = state;
+        env.indexTick();
+      }
+      check(
+        linkStatesOf(env).join() === '1/paired,0/reconnecting,0/authenticating,0/waiting',
+        `промежуточные состояния не ушли: ${JSON.stringify(linkStatesOf(env))}`,
+      );
+      env.indexTick();
+      check(linkStatesOf(env).length === 4, `без изменения состояния ушло ещё сообщение: ${JSON.stringify(linkStatesOf(env))}`);
+    },
+  ],
+  [
+    'без хука действует правило по плашке',
+    async (shim) => {
+      // Другой бандл или хук не найден: у волокна оболочки цепочки хуков нет.
+      const env = await indexPage(shim, 'ready');
+      env.showPage('home');
+      fiberShell(env);
+      for (let step = 0; step < 5; step += 1) env.indexTick();
+      env.reconnect(true);
+      env.indexTick();
+      env.reconnect(false);
+      env.indexTick();
+      check(linkStatesOf(env).join() === '1/-,0/-,1/-', `без хука правило по плашке не действует: ${JSON.stringify(linkStatesOf(env))}`);
+      // Хук появился, но чтение магазина бросает: состояния по-прежнему нет, действует правило по плашке.
+      fiberShell(env, { transport: 'paired' });
+      env.transportHook.queue.getSnapshot = () => {
+        throw new Error('сбой магазина');
+      };
+      env.indexTick();
+      check(linkStatesOf(env).length === 3, `при сбое чтения магазина ушло состояние: ${JSON.stringify(linkStatesOf(env))}`);
+      // Чтение наладилось: функция снимка ищется заново.
+      env.transportHook.queue.getSnapshot = () => env.transport;
+      env.indexTick();
+      check(
+        linkStatesOf(env).join() === '1/-,0/-,1/-,1/paired',
+        `после сбоя состояние больше не ищется: ${JSON.stringify(linkStatesOf(env))}`,
+      );
+    },
+  ],
+  [
+    'посторонний хук с функцией снимка не считается',
+    async (shim) => {
+      // Перед хуком транспорта — хук другого магазина: у него тоже queue с getSnapshot.
+      const env = await indexPage(shim, 'ready');
+      env.showPage('home');
+      fiberShell(env, { transport: 'paired', decoy: true });
+      for (let step = 0; step < 5; step += 1) env.indexTick();
+      check(linkStatesOf(env).join() === '1/paired', `посторонний хук принят за хук транспорта: ${JSON.stringify(linkStatesOf(env))}`);
+    },
+  ],
+  [
+    'широкое окно: состояние ищется обходом от корня',
+    async (shim) => {
+      // Альбомная ориентация: секции мобильной раскладки в документе нет, волокно оболочки ищут от корня.
+      const env = await indexPage(shim, 'ready');
+      env.mobileViewport = false;
+      fiberShell(env, { transport: 'paired' });
+      for (let step = 0; step < 5; step += 1) env.indexTick();
+      check(
+        linkStatesOf(env).join() === '1/paired',
+        `широкое окно: состояние не найдено обходом от корня: ${JSON.stringify(linkStatesOf(env))}`,
+      );
+      // Потеря в альбомной ориентации видна: плашки в широкой раскладке не бывает никогда.
+      env.transport = 'reconnecting';
+      env.indexTick();
+      check(linkStatesOf(env).join() === '1/paired,0/reconnecting', `широкое окно: потеря не видна: ${JSON.stringify(linkStatesOf(env))}`);
+    },
+  ],
+  [
+    'экран неудачи при первой загрузке: состояния нет, действует правило по плашке',
+    async (shim) => {
+      // Приложение страницы не нарисовано — корень показывает экран статуса: волокна оболочки в дереве нет.
+      const env = await indexPage(shim, 'ready');
+      env.showFailure('relay-unavailable');
+      for (let step = 0; step < 5; step += 1) env.indexTick();
+      check(
+        JSON.stringify(failsOf(env)) === JSON.stringify([null, 'relay-unavailable']),
+        `экран неудачи не прочитан: ${JSON.stringify(failsOf(env))}`,
+      );
+      check(
+        linkStatesOf(env).join() === '0/-',
+        `без волокна оболочки ушло состояние или названо соединением: ${JSON.stringify(linkStatesOf(env))}`,
+      );
+    },
+  ],
+  [
+    'функция снимка пережила экран неудачи',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready');
+      env.showPage('home');
+      fiberShell(env, { transport: 'paired' });
+      for (let step = 0; step < 5; step += 1) env.indexTick();
+      // Необратимая неудача: страница рисует экран вместо приложения, оболочка размонтирована, магазин жив.
+      env.shell = null;
+      env.react.context.child = null;
+      env.showFailure('desktop-disconnected');
+      env.transport = 'error';
+      env.indexTick();
+      check(
+        linkStatesOf(env).join() === '1/paired,0/error',
+        `состояние после размонтирования оболочки не прочитано: ${JSON.stringify(linkStatesOf(env))}`,
+      );
+    },
+  ],
+  [
+    'новая страница ищет состояние заново',
+    async (shim) => {
+      const first = await indexPage(shim, 'ready');
+      first.showPage('home');
+      fiberShell(first, { transport: 'paired' });
+      for (let step = 0; step < 5; step += 1) first.indexTick();
+      check(linkStatesOf(first).join() === '1/paired', `первая страница не прочитала состояние: ${JSON.stringify(linkStatesOf(first))}`);
+      // Перезагрузка: новая страница с тем же localStorage читает свой магазин, а не функцию снимка прежней.
+      const second = makeEnv(shim, 'ready', { store: first.store });
+      second.lang = 'ru-RU';
+      second.showPage('home');
+      fiberShell(second, { transport: 'waiting' });
+      second.window.ZcodeShim.configure({ bypass: false, reopen: false });
+      for (let step = 0; step < 5; step += 1) second.indexTick();
+      check(linkStatesOf(second).join() === '0/waiting', `новая страница не ищет состояние заново: ${JSON.stringify(linkStatesOf(second))}`);
     },
   ],
   // Прямое переключение: со страницы чата и черновика нужный чат открывают вызовы вендора из его функции открытия
@@ -5642,14 +8772,35 @@ const scenarios = [
       check(env.diags().includes('icons_ready'), `значок не найден в модуле страницы: ${JSON.stringify(env.diags())}`);
       const sent = iconsOf(env);
       check(
-        sent.length === 6 && sent[0].name === 'smartphone' && JSON.stringify(sent[0].nodes) === JSON.stringify(PHONE_NODES),
+        sent.length === 8 && sent[0].name === 'smartphone' && JSON.stringify(sent[0].nodes) === JSON.stringify(PHONE_NODES),
         `контуры не те, что у компонента страницы: ${JSON.stringify(sent)}`,
       );
-      // Четыре значка — из главного модуля, два — из его чанков, по очереди.
+      // Шесть значков — из главного модуля, два — из его чанков, по очереди.
       check(
         sent.map((message) => message.name).join(',') ===
-          'smartphone,message-circle-question-mark,shield-question-mark,clock-alert,loader-circle,triangle-alert',
+          'smartphone,message-circle-question-mark,shield-question-mark,clock-alert,hourglass,pin,loader-circle,triangle-alert',
         `значки ушли не в том составе или порядке: ${JSON.stringify(sent.map((message) => message.name))}`,
+      );
+    },
+  ],
+  // Песочных часов в главном модуле может не быть: остальные значки уходят, итог — icons_missing.
+  [
+    'главный модуль без песочных часов не даёт готовности значков',
+    async (shim) => {
+      const env = makeEnv(shim);
+      const main = mainScript('noHourglass', 'index-AbCd1234.js', { chunks: true });
+      env.mainScripts.push(main);
+      env.preloads.push(...main.chunks);
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false });
+      check(await iconsDone(env), `шим не ответил о значках: ${JSON.stringify(env.diags())}`);
+      check(
+        env.diags().includes('icons_missing') && !env.diags().includes('icons_ready'),
+        `отсутствие песочных часов не названо потерей: ${JSON.stringify(env.diags())}`,
+      );
+      const names = iconsOf(env).filter((message) => message.nodes).map((message) => message.name).join(',');
+      check(
+        names === 'smartphone,message-circle-question-mark,shield-question-mark,clock-alert,pin,loader-circle,triangle-alert',
+        `значки без песочных часов: ${names}`,
       );
     },
   ],
@@ -5672,6 +8823,24 @@ const scenarios = [
     },
   ],
   [
+    'цвет вопроса читается по классу страницы',
+    async (shim) => {
+      const env = makeEnv(shim);
+      env.mainScripts.push(mainScript('ready'));
+      // Жёлтый вопроса страница задаёт классом text-yellow-500: в заглушке — rgb того же цвета.
+      env.styles['text-yellow-500'] = { color: 'rgb(240, 177, 0)' };
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false });
+      await iconsDone(env);
+      const colors = iconsOf(env).filter((message) => message.color);
+      check(
+        colors.length === 1 && colors[0].name === 'question' && colors[0].color === '#f0b100',
+        `цвет вопроса не прочитан: ${JSON.stringify(iconsOf(env))}`,
+      );
+      // Пробы цвета не остаются на странице.
+      check(env.document.body.children.length === 0, `пробы цвета остались на странице: ${env.document.body.children.length}`);
+    },
+  ],
+  [
     'повторная настройка не грузит значки заново',
     async (shim) => {
       const env = makeEnv(shim);
@@ -5681,7 +8850,7 @@ const scenarios = [
       await iconsDone(env);
       check(globalThis.__zcodeMainLoads === 1, `модуль страницы вычислен ${globalThis.__zcodeMainLoads} раз`);
       check(
-        iconsOf(env).filter((message) => message.nodes).length === 6,
+        iconsOf(env).filter((message) => message.nodes).length === 8,
         `контуры ушли повторно: ${JSON.stringify(iconsOf(env))}`,
       );
       check(times(env, 'icons_ready') === 1, `счётчик icons_ready ушёл ${times(env, 'icons_ready')} раз`);
@@ -5793,7 +8962,7 @@ const scenarios = [
       await iconsDone(env);
       const sent = iconsOf(env);
       check(
-        sent.length === 4 && sent.every((message) => Boolean(message.nodes)),
+        sent.length === 6 && sent.every((message) => Boolean(message.nodes)),
         `цвет по классу без своего цвета: ${JSON.stringify(sent)}`,
       );
     },
@@ -5808,7 +8977,7 @@ const scenarios = [
       await iconsDone(env);
       const sent = iconsOf(env);
       check(
-        sent.length === 4 && sent.every((message) => Boolean(message.nodes)),
+        sent.length === 6 && sent.every((message) => Boolean(message.nodes)),
         `недействительный цвет ушёл в мост: ${JSON.stringify(sent)}`,
       );
     },
@@ -5827,7 +8996,7 @@ const scenarios = [
       check(env.diags().includes('icons_ready'), `сбой цвета помешал значку: ${JSON.stringify(env.diags())}`);
       const sent = iconsOf(env);
       check(
-        sent.length === 6 && sent.every((message) => Boolean(message.nodes)),
+        sent.length === 8 && sent.every((message) => Boolean(message.nodes)),
         `после сбоя цвета: ${JSON.stringify(sent)}`,
       );
     },
@@ -5876,7 +9045,7 @@ const scenarios = [
       check(body.children.length === 0, `первая проба осталась на странице: ${body.children.length}`);
       const sent = iconsOf(env);
       check(
-        sent.length === 6 && sent.every((message) => Boolean(message.nodes)),
+        sent.length === 8 && sent.every((message) => Boolean(message.nodes)),
         `после сбоя пробы ушло иное: ${JSON.stringify(sent)}`,
       );
       check(env.diags().includes('icons_ready'), `сбой пробы помешал значку: ${JSON.stringify(env.diags())}`);
@@ -6786,7 +9955,7 @@ const scenarios = [
       );
       const names = iconsOf(env).map((message) => message.name).join(',');
       check(
-        names === 'smartphone,message-circle-question-mark,shield-question-mark,clock-alert',
+        names === 'smartphone,message-circle-question-mark,shield-question-mark,clock-alert,hourglass,pin',
         `значки без чанков: ${names}`,
       );
     },
@@ -6806,7 +9975,7 @@ const scenarios = [
       check(env.diags().includes('icons_missing'), `сбой чанка не назван отсутствием значков: ${JSON.stringify(env.diags())}`);
       const shapes = iconsOf(env).filter((message) => message.nodes);
       check(
-        shapes.length === 5 && shapes.at(-1).name === 'loader-circle',
+        shapes.length === 7 && shapes.at(-1).name === 'loader-circle',
         `значки после сбоя чанка: ${JSON.stringify(shapes.map((message) => message.name))}`,
       );
       expectFallback(env, 'после сбоя чанка');
@@ -6856,8 +10025,8 @@ const scenarios = [
       const shapes = iconsOf(env).filter((message) => message.nodes);
       check(
         shapes.map((message) => message.name).join() ===
-          'smartphone,message-circle-question-mark,shield-question-mark,clock-alert,loader-circle,triangle-alert' &&
-          shapes.slice(4).every((message, at) => JSON.stringify(message.nodes) === JSON.stringify(BUNDLE_ICON_NODES[ICON_CHUNK_NAMES[at]])),
+          'smartphone,message-circle-question-mark,shield-question-mark,clock-alert,hourglass,pin,loader-circle,triangle-alert' &&
+          shapes.slice(6).every((message, at) => JSON.stringify(message.nodes) === JSON.stringify(BUNDLE_ICON_NODES[ICON_CHUNK_NAMES[at]])),
         `значки с обёртками чанков: ${JSON.stringify(shapes.map((message) => message.name))}`,
       );
     },
@@ -6887,7 +10056,7 @@ const scenarios = [
       const projects = [PROJECT, { id: 'cook', hostId: 'local' }, { id: 'site', hostId: 'local' }];
       const env = await indexPage(shim, 'ready', { sessions: [session('sess-a', 'Сборка')], tree: [cooking, checking, noting], projects });
       check(
-        statusesOf(env).join() === 'running:Проверка;running:Сборка;running:Заметка',
+        statusesOf(env).join() === 'running:Сборка;running:Проверка;running:Заметка',
         `список при открытом другом проекте: ${JSON.stringify(statusesOf(env))}`,
       );
       // Открыли другой проект: индекс сменился целиком, список прежний.
@@ -6905,13 +10074,13 @@ const scenarios = [
       );
       env.indexTick();
       check(
-        statusesOf(env).join() === 'running:Проверка;running:Сборка;running:Заметка,running:Сборка;unread:Проверка;unread:Заметка',
+        statusesOf(env).join() === 'running:Сборка;running:Проверка;running:Заметка,running:Сборка;unread:Проверка;unread:Заметка',
         `список после конца работы: ${JSON.stringify(statusesOf(env))}`,
       );
     },
   ],
   [
-    'список активных чатов уходит первым шагом в порядке важности',
+    'список активных чатов уходит первым шагом в порядке страницы',
     async (shim) => {
       // Чат без состояния и без названия в список не входит.
       const env = await indexPage(shim, 'ready', {
@@ -6926,7 +10095,7 @@ const scenarios = [
         ],
       });
       check(
-        statusesOf(env).join() === 'error:Отчёт;permission:Плагин;running:Сборка;running:Сборка;running:Хуки',
+        statusesOf(env).join() === 'running:Хуки;running:Сборка;running:Сборка;error:Отчёт;permission:Плагин',
         `список первого шага: ${JSON.stringify(statusesOf(env))}`,
       );
     },
@@ -6938,7 +10107,7 @@ const scenarios = [
         tree: [task('sess-a', 'Отчёт', { phase: 'running' }), task('sess-b', 'Сборка', { phase: 'running' })],
       });
       for (let step = 0; step < 3; step += 1) env.indexTick();
-      check(statusesOf(env).join() === 'running:Отчёт;running:Сборка', `список без изменений: ${JSON.stringify(statusesOf(env))}`);
+      check(statusesOf(env).join() === 'running:Сборка;running:Отчёт', `список без изменений: ${JSON.stringify(statusesOf(env))}`);
       // Один чат завершился непросмотренным, другой ждёт ответа, третий появился.
       env.reactPage().setTree([
         task('sess-a', 'Отчёт', { unreadAt: 500 }),
@@ -6947,7 +10116,7 @@ const scenarios = [
       ]);
       env.indexTick();
       check(
-        statusesOf(env).join() === 'running:Отчёт;running:Сборка,input:Сборка;running:План;unread:Отчёт',
+        statusesOf(env).join() === 'running:Сборка;running:Отчёт,running:План;input:Сборка;unread:Отчёт',
         `список после изменений: ${JSON.stringify(statusesOf(env))}`,
       );
       env.indexTick();
@@ -6976,9 +10145,11 @@ const scenarios = [
         tree: [task('sess-a', '  Отчёт \n  о  работе  ', { phase: 'running' }), task('sess-b', long, { phase: 'running' })],
       });
       const items = (env.sent.filter((message) => message.m === 'status').at(-1) || { items: [] }).items;
-      check(items[0]?.title === 'Отчёт о работе', `название не свёрнуто по пробелам: ${JSON.stringify(items)}`);
+      const report = items.find((item) => item.id === 'sess-a');
+      const longItem = items.find((item) => item.id === 'sess-b');
+      check(report?.title === 'Отчёт о работе', `название не свёрнуто по пробелам: ${JSON.stringify(items)}`);
       // Суррогатная пара на границе не разрезается: 79 букв и значок целиком.
-      check(items[1]?.title === 'я'.repeat(79) + '\uD83D\uDE00', `название обрезано не по символам: ${JSON.stringify(items[1])}`);
+      check(longItem?.title === 'я'.repeat(79) + '\uD83D\uDE00', `название обрезано не по символам: ${JSON.stringify(longItem)}`);
     },
   ],
   // Мост принимает сообщение до 4096 символов: список держится в 24 чатах и 3600 символах — лишнее уходит с конца.
@@ -6988,9 +10159,13 @@ const scenarios = [
       const make = (phase, count, name) =>
         Array.from({ length: count }, (item, at) => task(`${name}-${at}`, `Чат ${at}`, { phase }));
       const env = await indexPage(shim, 'ready', { tree: [...make('running', 20, 'work'), ...make('error', 10, 'fail')] });
-      // Упавшие важнее работающих: в предел вошли все десять и четырнадцать из двадцати.
+      // Порядок страницы: активные раньше, в предел вошли все двадцать работающих и четыре из десяти упавших.
       const codes = (env.sent.filter((message) => message.m === 'status').at(-1) || { items: [] }).items.map((item) => item.code);
-      check(codes.length === 24 && codes.filter((code) => code === 'error').length === 10, `состав списка у предела: ${codes.join(',')}`);
+      check(
+        codes.length === 24 && codes.filter((code) => code === 'running').length === 20 &&
+          codes.filter((code) => code === 'error').length === 4,
+        `состав списка у предела: ${codes.join(',')}`,
+      );
       const wide = Array.from(
         { length: 20 },
         (item, at) => task(`${'x'.repeat(120)}${at}`.slice(0, 128), 'Н'.repeat(80), { phase: 'error' }),
@@ -7045,7 +10220,7 @@ const scenarios = [
         ],
       });
       check(
-        statusesOf(env).join() === 'permission:Плагин;permission:Разрешение;input:Таймер;input:План;snoozed:Позже',
+        statusesOf(env).join() === 'permission:Разрешение;input:Таймер;permission:Плагин;snoozed:Позже;input:План',
         `состояния ожидания: ${JSON.stringify(statusesOf(env))}`,
       );
       // Индекс больше не отвечает: тот же вопрос — обычное ожидание ответа.
@@ -7053,7 +10228,7 @@ const scenarios = [
       env.indexTick();
       check(
         statusesOf(env).join() ===
-          'permission:Плагин;permission:Разрешение;input:Таймер;input:План;snoozed:Позже,permission:Плагин;permission:Разрешение;input:Таймер;input:План;input:Позже',
+          'permission:Разрешение;input:Таймер;permission:Плагин;snoozed:Позже;input:План,permission:Разрешение;input:Таймер;permission:Плагин;input:Позже;input:План',
         `состояния без живого индекса: ${JSON.stringify(statusesOf(env))}`,
       );
     },
@@ -7070,7 +10245,7 @@ const scenarios = [
       ]);
       env.indexTick();
       check(
-        statusesOf(env).join() === 'running:Сборка;running:Отчёт,error:Сборка;error:Отчёт',
+        statusesOf(env).join() === 'running:Отчёт;running:Сборка,error:Отчёт;error:Сборка',
         `состояния упавших чатов: ${JSON.stringify(statusesOf(env))}`,
       );
     },
@@ -7083,7 +10258,7 @@ const scenarios = [
         tree: [task('sess-a', 'Отчёт', { inputs: 1 }), task('sess-b', 'Сборка', { phase: 'running' })],
       });
       // Телефон вместо состояния открытому чату ставит приложение.
-      check(statusesOf(env).join() === 'input:Отчёт;running:Сборка', `список с открытым чатом: ${JSON.stringify(statusesOf(env))}`);
+      check(statusesOf(env).join() === 'running:Сборка;input:Отчёт', `список с открытым чатом: ${JSON.stringify(statusesOf(env))}`);
     },
   ],
   [
@@ -7098,7 +10273,7 @@ const scenarios = [
           task('sess.b_c-1', 'Дельта', { phase: 'running' }),
         ],
       });
-      check(statusesOf(env).join() === 'running:Отчёт;running:Дельта', `список с негодным идентификатором: ${JSON.stringify(statusesOf(env))}`);
+      check(statusesOf(env).join() === 'running:Дельта;running:Отчёт', `список с негодным идентификатором: ${JSON.stringify(statusesOf(env))}`);
     },
   ],
   // Правки по ревью шага A пункта 7.18: список не бьётся о негодный идентификатор и переживает сбой моста.
@@ -7110,7 +10285,7 @@ const scenarios = [
       const env = await indexPage(shim, 'ready', {
         tree: [task('sess-a', 'Отчёт', { inputs: 1 }), task('sess-b', 'Хуки', { phase: 'running', inputs: 0 })],
       });
-      check(statusesOf(env).join() === 'input:Отчёт;running:Хуки', `счётчики ожидания: ${JSON.stringify(statusesOf(env))}`);
+      check(statusesOf(env).join() === 'running:Хуки;input:Отчёт', `счётчики ожидания: ${JSON.stringify(statusesOf(env))}`);
     },
   ],
   [
@@ -7130,7 +10305,7 @@ const scenarios = [
       env.reactPage().setTree([task('sess-a', 'Отчёт', { phase: 'running' }), task('sess-b', 'Сборка', { phase: 'running' })]);
       env.indexTick();
       env.indexTick();
-      check(statusesOf(env).join() === 'running:Отчёт,running:Отчёт;running:Сборка', `список после сбоя моста: ${JSON.stringify(statusesOf(env))}`);
+      check(statusesOf(env).join() === 'running:Отчёт,running:Сборка;running:Отчёт', `список после сбоя моста: ${JSON.stringify(statusesOf(env))}`);
     },
   ],
   // Чат с фоновой работой (пункт 7.28, раздел 4.5 его спецификации): ход окончен, работает запущенное им фоновое.
@@ -7409,7 +10584,7 @@ const scenarios = [
       const list = env.sent.filter((message) => message.m === 'status').at(-1);
       const names = (list ? list.items : []).map((item) => item.project);
       check(
-        JSON.stringify(names) === JSON.stringify(['Проект', 'Сайт версии 2', '', 'Д'.repeat(128), null, 'Другой хост', 'Свой хост']),
+        JSON.stringify(names) === JSON.stringify(['Другой хост', 'Проект', 'Сайт версии 2', 'Д'.repeat(128), null, 'Свой хост', '']),
         `имена проектов в списке: ${JSON.stringify(names)}`,
       );
     },
@@ -7830,6 +11005,2887 @@ const scenarios = [
       );
     },
   ],
+  // --- 7.30: идентификатор сессии в notify — связь уведомления с чатом (снятие по открытию, объединение). ---
+  // Сессию уведомлению шима о вопросе передаёт точка показа: у одноимённых соседних чатов поиск по названию
+  // бессилен, а идентификатор точный.
+  [
+    'уведомление шима о вопросе несёт идентификатор сессии',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', {
+        sessions: [session('sess-a', 'Отчёт', pending('userInput', 'i-1')), session('sess-b', 'Отчёт')],
+        pane: 'sess-open',
+      });
+      env.indexTick();
+      const [message] = notifiesOf(env);
+      check(message && message.sid === 'sess-a', `sid уведомления шима: ${JSON.stringify(message)}`);
+    },
+  ],
+  // Чат другого пространства индекс не знает — сессию передаёт проход по дереву.
+  [
+    'уведомление по дереву несёт идентификатор сессии',
+    async (shim) => {
+      const tasks = [task('sess-a', 'Отчёт'), task('sess-b', 'Проверка', { inputs: 1, project: 'site' })];
+      const projects = [PROJECT, { id: 'site', hostId: 'local' }];
+      const env = await indexPage(shim, 'ready', { tree: tasks, projects });
+      openShell(env, tasks, projects);
+      env.indexTick();
+      const [message] = notifiesOf(env);
+      check(
+        message && message.tag && message.tag.startsWith('sess-b:') && message.sid === 'sess-b',
+        `sid уведомления по дереву: ${JSON.stringify(message)}`,
+      );
+    },
+  ],
+  // Уведомление страницы о завершении знает только название: сессия — единственная в живом индексе.
+  [
+    'уведомление страницы о завершении связано по названию',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', {
+        sessions: [session('sess-a', 'Отчёт  за  год'), session('sess-b', 'Альфа')],
+      });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт за год', tag: 'task-1' });
+      check(done.task === 'Отчёт за год', `название задачи: ${JSON.stringify(done)}`);
+      check(done.sid === 'sess-a', `sid по названию: ${JSON.stringify(done)}`);
+    },
+  ],
+  [
+    'одноимённые сессии не связывают по идентификатору',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', {
+        sessions: [session('sess-a', 'Отчёт'), session('sess-b', 'Отчёт')],
+      });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт', tag: 'task-1' });
+      check(done.sid === '', `одноимённые сессии связали уведомление: ${JSON.stringify(done)}`);
+      // Одноимённые сеансы и признак фоновой работы не различает: уведомление остаётся без признака.
+      check(done.bg === undefined, `одноимённые сеансы дали признак: ${JSON.stringify(done)}`);
+      check(times(env, 'done_unmatched') === 1, `счётчик одноимённых: ${times(env, 'done_unmatched')}`);
+    },
+  ],
+  // Уведомление страницы о вопросе строится только для открытого чата: сессия — панель.
+  [
+    'уведомление страницы о вопросе связано с открытым чатом',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { pane: 'sess-x' });
+      const question = notify(env, 'Требуется ваш ответ', { body: 'Нужен ваш ответ', tag: 'q-1' });
+      check(question.id === 'notification.inputRequired', `id вопроса: ${JSON.stringify(question)}`);
+      check(question.sid === 'sess-x', `sid по панели открытого чата: ${JSON.stringify(question)}`);
+      env.pane(null);
+      const listed = notify(env, 'Требуется ваш ответ', { body: 'Нужен ваш ответ', tag: 'q-2' });
+      check(listed.sid === '', `на списке уведомлению приписан sid: ${JSON.stringify(listed)}`);
+    },
+  ],
+  [
+    'без живого индекса идентификатора нет',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { sessions: [session('sess-a', 'Отчёт')], status: 'stale' });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт', tag: 'task-1' });
+      check(done.sid === '', `индекс не живой, а sid приписан: ${JSON.stringify(done)}`);
+    },
+  ],
+  // Панель открытого чата — источник только для вопроса: завершение другого чата она не связывает.
+  [
+    'уведомление о завершении не связывается панелью открытого чата',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { pane: 'sess-x' });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт', tag: 'task-1' });
+      check(done.sid === '', `уведомлению о завершении приписана панель открытого чата: ${JSON.stringify(done)}`);
+    },
+  ],
+  // Уведомление страницы о вопросе называет открытый чат (пункт 7.43): страница кладёт в текст запрос без
+  // названия — шим ставит первой строкой название открытого чата, второй — запрос.
+  [
+    'уведомление страницы о вопросе называет открытый чат',
+    async (shim) => {
+      const ask = (env, title, body) => notify(env, title, { body });
+      // Чат открыт нажатием строки; название знают индекс и дерево.
+      const clicked = await indexPage(shim, 'ready', {
+        sessions: [session('sess-a', 'Рефакторинг моста')],
+        tree: [task('sess-a', 'Рефакторинг моста')],
+      });
+      await enterChat(clicked, clicked.add('Рефакторинг моста', false, false, 'k-a'), 'sess-a');
+      clicked.indexTick();
+      const request = ask(clicked, 'Требуется ваше подтверждение', 'Запустить: npm test');
+      check(
+        request.id === 'notification.permissionRequired' && request.title === 'Требуется ваше подтверждение',
+        `вид уведомления: ${JSON.stringify(request)}`,
+      );
+      check(
+        request.body === 'Рефакторинг моста\nЗапустить: npm test',
+        `текст уведомления: ${JSON.stringify(request)}`,
+      );
+      check(!request.task && request.tag === '', `название и тег: ${JSON.stringify(request)}`);
+      // Страница подставила название вместо запроса: остаётся название без префикса.
+      const named = ask(clicked, 'Требуется ваше подтверждение', 'Задача: Рефакторинг моста');
+      check(
+        named.body === 'Рефакторинг моста' && named.task === 'Рефакторинг моста',
+        `название вместо запроса: ${JSON.stringify(named)}`,
+      );
+      const question = ask(clicked, 'Требуется ваш ответ', 'Какой вариант выбрать?');
+      check(
+        question.body === 'Рефакторинг моста\nКакой вариант выбрать?',
+        `вопрос: ${JSON.stringify(question)}`,
+      );
+      const plan = ask(clicked, 'План ожидает одобрения', 'Просмотрите план, чтобы продолжить.');
+      check(
+        plan.id === 'notification.planApprovalRequired' &&
+          plan.body === 'Рефакторинг моста\nПросмотрите план, чтобы продолжить.',
+        `план: ${JSON.stringify(plan)}`,
+      );
+      check(
+        !clicked.diags().includes('question_unnamed'),
+        `счётчик без названия при найденном названии: ${clicked.diags()}`,
+      );
+      // Название в тексте страницы не совпало с найденным (чат переименовали): две строки названий.
+      const stale = ask(clicked, 'Требуется ваше подтверждение', 'Задача: Старое название');
+      check(
+        stale.body === 'Рефакторинг моста\nЗадача: Старое название' && stale.task === 'Старое название',
+        `переименованный чат: ${JSON.stringify(stale)}`,
+      );
+      // После перезагрузки страницу чата вернула сама оболочка: название — в дереве и записи открытого чата.
+      const store = { [OPEN_KEY]: JSON.stringify({ key: 'k-a', title: 'Рефакторинг моста', session: 'sess-a' }) };
+      const restored = await indexPage(shim, 'ready', {
+        sessions: [session('sess-a', 'Рефакторинг моста')],
+        tree: [task('sess-a', 'Рефакторинг моста')],
+        store,
+      });
+      restored.showPage('chat', ['.lucide-arrow-left']);
+      restored.pane('sess-a');
+      restored.mutate();
+      await waitFor(() => chatsOf(restored).length > 0, 800);
+      restored.indexTick();
+      const after = ask(restored, 'Требуется ваше подтверждение', 'Запустить: npm test');
+      check(
+        after.body === 'Рефакторинг моста\nЗапустить: npm test',
+        `запись после перезагрузки: ${JSON.stringify(after)}`,
+      );
+      // Чат из черновика: строку не нажимали, дерева нет — название даёт индекс.
+      const fresh = await indexPage(shim, 'ready', { sessions: [session('sess-n', 'Новый из черновика')] });
+      fresh.showPage('chat', ['.lucide-arrow-left']);
+      fresh.pane('sess-n');
+      fresh.mutate();
+      await waitFor(() => chatsOf(fresh).length > 0, 800);
+      fresh.indexTick();
+      const born = ask(fresh, 'Требуется ваше подтверждение', 'Запустить: npm test');
+      check(born.body === 'Новый из черновика\nЗапустить: npm test', `чат из черновика: ${JSON.stringify(born)}`);
+      // Таблицы переводов нет: вопрос узнаёт встроенный список заголовков.
+      const bare = makeEnv(shim);
+      bare.window.ZcodeShim.configure({ bypass: false, reopen: false });
+      await enterChat(bare, bare.add('Рефакторинг моста', false, false, 'k-a'), 'sess-a');
+      const plain = ask(bare, 'Требуется ваше подтверждение', 'Запустить: npm test');
+      check(plain.body === 'Рефакторинг моста\nЗапустить: npm test', `без таблицы переводов: ${JSON.stringify(plain)}`);
+    },
+  ],
+  // Названия открытого чата шим не нашёл: текст остаётся каким прислала страница, в diag — счётчик.
+  [
+    'названия открытого чата нет — текст страницы и счётчик',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { status: 'idle', pane: 'sess-x' });
+      const message = notify(env, 'Требуется ваше подтверждение', { body: 'Запустить: npm test' });
+      check(message.body === 'Запустить: npm test', `текст страницы изменён: ${JSON.stringify(message)}`);
+      check(env.diags().includes('question_unnamed'), `нет счётчика question_unnamed: ${env.diags()}`);
+      // Страница подставила название сама — названия открытого чата искать не нужно, счётчика нет.
+      const before = env.diags().filter((name) => name === 'question_unnamed').length;
+      const named = notify(env, 'Требуется ваше подтверждение', { body: 'Задача: Отчёт' });
+      check(named.body === 'Отчёт' && named.task === 'Отчёт', `название вместо запроса: ${JSON.stringify(named)}`);
+      check(
+        env.diags().filter((name) => name === 'question_unnamed').length === before,
+        `счётчик ушёл при названии из текста: ${env.diags()}`,
+      );
+      // Уведомление шима о неоткрытом чате счётчика не даёт: его чат закрыт, названия открытого не нужно.
+      const own = await indexPage(shim, 'ready', {
+        sessions: [session('sess-b', 'Соседний', pending('permission', 'i-2', 'Bash'))],
+        pane: 'sess-open',
+      });
+      own.indexTick();
+      check(
+        notifiesOf(own).length === 1 && !own.diags().includes('question_unnamed'),
+        `уведомление шима: ${JSON.stringify(notifiesOf(own))}, счётчики ${own.diags()}`,
+      );
+    },
+  ],
+  // Уведомление шима о вопросе неоткрытого чата: текст «Задача: название» строится по-прежнему — название
+  // читается из него в task, а префикс снимает конструктор. Нажатие, тег и поле task — как до пункта.
+  [
+    'уведомление шима о неоткрытом чате без префикса и с названием в task',
+    async (shim) => {
+      // Индекс открытого пространства.
+      const byIndex = await indexPage(shim, 'ready', {
+        sessions: [
+          session('sess-open', 'Текущий'),
+          session('sess-b', 'Соседний', pending('permission', 'i-2', 'Bash')),
+        ],
+        tree: [task('sess-open', 'Текущий'), task('sess-b', 'Соседний', { permissions: 1 })],
+        pane: 'sess-open',
+      });
+      byIndex.indexTick();
+      const [first] = notifiesOf(byIndex);
+      check(
+        notifiesOf(byIndex).length === 1 && first.body === 'Соседний' && first.task === 'Соседний',
+        `текст без префикса и название: ${JSON.stringify(notifiesOf(byIndex))}`,
+      );
+      check(
+        first.tag === 'sess-b:i-2' && first.id === 'notification.permissionRequired' && first.sid === 'sess-b',
+        `тег, вид и сессия: ${JSON.stringify(first)}`,
+      );
+      // Дерево задач: вопрос в чате, которого нет в живом индексе.
+      const byTree = await indexPage(shim, 'ready', {
+        sessions: [session('sess-open', 'Текущий')],
+        tree: [task('sess-open', 'Текущий'), task('sess-c', 'В другом пространстве', { inputs: 1 })],
+        pane: 'sess-open',
+      });
+      byTree.indexTick();
+      const [second] = notifiesOf(byTree);
+      check(
+        notifiesOf(byTree).length === 1 &&
+          second.body === 'В другом пространстве' &&
+          second.task === 'В другом пространстве',
+        `дерево: ${JSON.stringify(notifiesOf(byTree))}`,
+      );
+      check(/^sess-c:0\/1:\d+$/.test(second.tag), `тег по дереву: ${JSON.stringify(second)}`);
+      // Чат вне проектов — по дереву, текст без префикса.
+      const looseTasks = [task('sess-a', 'Заметка', { inputs: 1, project: null })];
+      const looseProjects = [PROJECT];
+      const loose = await indexPage(shim, 'ready', { tree: looseTasks, projects: looseProjects });
+      openShell(loose, looseTasks, looseProjects);
+      loose.indexTick();
+      const [note] = notifiesOf(loose);
+      check(note.body === 'Заметка' && note.task === 'Заметка', `вне проектов: ${JSON.stringify(notifiesOf(loose))}`);
+      // Виды взаимодействия: вопрос и разрешение — название без префикса; план — текст таблицы без названия; плагин —
+      // не вопрос, текст с префиксом. Длинное название в тексте обрезано как task.
+      const kinds = await indexPage(shim, 'ready', {
+        sessions: [
+          session('sess-perm', 'Сборка', pending('permission', 'i-1')),
+          session('sess-plan', 'План', pending('userInput', 'i-2', 'ExitPlanMode')),
+          session('sess-new', 'Незнакомый', pending('mystery', 'i-3')),
+          session('sess-plugin', 'Плагин', pending('pluginInstall', 'i-4')),
+          session('sess-long', 'y'.repeat(255) + '\uD83D\uDE00' + 'z'.repeat(20), pending('userInput', 'i-5')),
+        ],
+      });
+      kinds.indexTick();
+      const byTag = Object.fromEntries(notifiesOf(kinds).map((item) => [item.tag, item]));
+      const text = (tag) => [byTag[tag].body, byTag[tag].task].join('|');
+      check(text('sess-perm:i-1') === 'Сборка|Сборка', `разрешение: ${JSON.stringify(byTag['sess-perm:i-1'])}`);
+      check(
+        text('sess-plan:i-2') === 'Просмотрите план, чтобы продолжить.|',
+        `план: ${JSON.stringify(byTag['sess-plan:i-2'])}`,
+      );
+      check(text('sess-new:i-3') === 'Незнакомый|Незнакомый', `незнакомый вид: ${JSON.stringify(byTag['sess-new:i-3'])}`);
+      check(text('sess-plugin:i-4') === 'Задача: Плагин|Плагин', `плагин: ${JSON.stringify(byTag['sess-plugin:i-4'])}`);
+      check(
+        text('sess-long:i-5') === 'y'.repeat(255) + '|' + 'y'.repeat(255),
+        `длинное название: ${JSON.stringify(byTag['sess-long:i-5'])}`,
+      );
+    },
+  ],
+  // Флаги «при открытом приложении — только если чат не открыт» (пункт 7.31): на странице чата списка в DOM
+  // нет, открытый чат узнаётся по панели с сессией. Уведомление открытого чата — по идентификатору сессии.
+  [
+    'на странице чата уведомление открытого чата — открытое',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { sessions: [session('sess-x', 'Отчёт')], pane: 'sess-x' });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт' });
+      check(done.open === 1, `признак на странице чата: ${JSON.stringify(done)}`);
+      const failed = notify(env, 'Ошибка в задаче', { body: 'Задача: Отчёт' });
+      check(failed.open === 1, `ошибка открытого чата: ${JSON.stringify(failed)}`);
+    },
+  ],
+  [
+    'на странице чата уведомление другого чата — не открытое',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', {
+        sessions: [session('sess-x', 'Отчёт'), session('sess-y', 'Альфа')],
+        pane: 'sess-x',
+      });
+      const other = notify(env, 'Задача завершена', { body: 'Задача: Альфа' });
+      check(other.open === 0, `признак чужого уведомления: ${JSON.stringify(other)}`);
+      // Вопрос в неоткрытом чате при открытой странице другого чата — шим знает сессию точно.
+      const asked = await indexPage(shim, 'ready', {
+        sessions: [session('sess-x', 'Отчёт'), session('sess-y', 'Альфа', pending('userInput', 'i-1'))],
+        pane: 'sess-x',
+      });
+      asked.indexTick();
+      const [message] = notifiesOf(asked);
+      check(
+        notifiesOf(asked).length === 1 && message.open === 0,
+        `уведомление шима о неоткрытом чате: ${JSON.stringify(notifiesOf(asked))}`,
+      );
+    },
+  ],
+  [
+    'на странице чата вопрос открытого чата — открытый',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { sessions: [session('sess-x', 'Отчёт')], pane: 'sess-x' });
+      const question = notify(env, 'Требуется ваш ответ', { body: 'Какой вариант выбрать?' });
+      check(question.open === 1, `вопрос открытого чата: ${JSON.stringify(question)}`);
+      check(question.sid === 'sess-x', `сессия панели: ${JSON.stringify(question)}`);
+    },
+  ],
+  // Без названия и идентификатора чат не считается открытым: без доказательства событие показывается.
+  [
+    'на странице чата уведомление без названия и идентификатора — не открытое',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { pane: 'sess-x' });
+      const unknown = notify(env, 'Требует внимания', { body: 'Что-то случилось' });
+      check(unknown.open === 0, `признак неизвестен: ${JSON.stringify(unknown)}`);
+    },
+  ],
+  // Черновик нового чата панелью не считается: чат не открыт, событие показывается.
+  [
+    'у черновика чат не считается открытым',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { pane: 'draft' });
+      env.add('Отчёт', true);
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт' });
+      check(done.open === 0, `черновик признал чат открытым: ${JSON.stringify(done)}`);
+      env.add('Альфа', false);
+      const other = notify(env, 'Задача завершена', { body: 'Задача: Альфа' });
+      check(other.open === 0, `чужая строка у черновика: ${JSON.stringify(other)}`);
+    },
+  ],
+  // Уведомление шима о чате без названия при открытом другом чате: чужое название не подставляется.
+  [
+    'чат без названия не получает название открытого чата',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', {
+        sessions: [session('sess-open', 'Текущий'), session('sess-b', '', pending('permission', 'i-3'))],
+        tree: [task('sess-open', 'Текущий')],
+        pane: 'sess-open',
+      });
+      env.indexTick();
+      const [message] = notifiesOf(env);
+      check(
+        notifiesOf(env).length === 1 && message.body === '' && message.task === '' && message.tag === 'sess-b:i-3',
+        `уведомление шима о чате без названия: ${JSON.stringify(notifiesOf(env))}`,
+      );
+      check(!env.diags().includes('question_unnamed'), `счётчик без названия у уведомления шима: ${env.diags()}`);
+    },
+  ],
+  // «Задача завершена» и «Ошибка в задаче» текст не меняют: название остаётся с префиксом.
+  [
+    'завершение и ошибка — текст с префиксом',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', {
+        sessions: [session('sess-a', 'Рефакторинг моста')],
+        tree: [task('sess-a', 'Рефакторинг моста')],
+        pane: 'sess-a',
+      });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Рефакторинг моста', tag: 'task-1' });
+      check(
+        done.body === 'Задача: Рефакторинг моста' && done.task === 'Рефакторинг моста' && done.tag === 'task-1',
+        `завершение: ${JSON.stringify(done)}`,
+      );
+      const failed = notify(env, 'Ошибка в задаче', { body: 'Задача: Рефакторинг моста' });
+      check(
+        failed.body === 'Задача: Рефакторинг моста' && failed.id === 'notification.error',
+        `ошибка: ${JSON.stringify(failed)}`,
+      );
+      check(!env.diags().includes('question_unnamed'), `счётчик вопроса у завершения: ${env.diags()}`);
+    },
+  ],
+  // На списке панели с сессией нет: название открытого чата не ищется, даже когда известен последний чат, —
+  // текст уведомления о вопросе как прислала страница.
+  [
+    'на списке уведомление о вопросе — текст страницы',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { store: { [LAST_KEY]: JSON.stringify({ title: 'Отчёт' }) } });
+      const message = notify(env, 'Требуется ваш ответ', { body: 'Вопрос' });
+      check(message.body === 'Вопрос', `текст на списке: ${JSON.stringify(message)}`);
+    },
+  ],
+  // Название открытого чата шим берёт из трёх источников; каждое приводится к виду текста страницы — с
+  // пробелами, сведёнными к одному, — иначе название из текста не совпало бы с найденным и уведомление получило
+  // две строки названий. Пустое название (и из одних пробелов) не считается: ищется следующий источник.
+  [
+    'название открытого чата из каждого источника приводится к сравнимому виду',
+    async (shim) => {
+      // Чат из черновика: название знает только индекс — с двойным пробелом.
+      const fresh = await indexPage(shim, 'ready', { sessions: [session('sess-n', 'Новый  из черновика')] });
+      fresh.showPage('chat', ['.lucide-arrow-left']);
+      fresh.pane('sess-n');
+      fresh.mutate();
+      await waitFor(() => chatsOf(fresh).length > 0, 800);
+      fresh.indexTick();
+      const request = notify(fresh, 'Требуется ваше подтверждение', { body: 'Запустить: npm test' });
+      check(
+        request.body === 'Новый из черновика\nЗапустить: npm test',
+        `название из индекса: ${JSON.stringify(request)}`,
+      );
+      const named = notify(fresh, 'Требуется ваше подтверждение', { body: 'Задача: Новый из черновика' });
+      check(
+        named.body === 'Новый из черновика' && named.task === 'Новый из черновика',
+        `название из текста против индекса: ${JSON.stringify(named)}`,
+      );
+      // Текст страницы с двойным пробелом в названии: сравнение в questionBody сводит пробелы,
+      // уведомление — одна строка названия, как его назвала страница.
+      const namedSpaced = notify(fresh, 'Требуется ваше подтверждение', { body: 'Задача: Новый  из черновика' });
+      check(
+        namedSpaced.body === 'Новый  из черновика' && namedSpaced.task === 'Новый  из черновика',
+        `название из текста с двойным пробелом: ${JSON.stringify(namedSpaced)}`,
+      );
+      // Дерево называет задачу одними пробелами: название ищется дальше — в индексе.
+      const blank = await indexPage(shim, 'ready', {
+        sessions: [session('sess-b', 'Отчёт')],
+        tree: [task('sess-b', '   ')],
+        pane: 'sess-b',
+      });
+      blank.indexTick();
+      const fromIndex = notify(blank, 'Требуется ваш ответ', { body: 'Какой вариант выбрать?' });
+      check(
+        fromIndex.body === 'Отчёт\nКакой вариант выбрать?' && !blank.diags().includes('question_unnamed'),
+        `пробельное название дерева: ${JSON.stringify(fromIndex)}, счётчики ${blank.diags()}`,
+      );
+      // Дерево — с двойным пробелом: в уведомлении название такое, как в тексте страницы.
+      const spaced = await indexPage(shim, 'ready', {
+        sessions: [session('sess-a', 'Рефакторинг моста')],
+        tree: [task('sess-a', 'Рефакторинг  моста')],
+        pane: 'sess-a',
+      });
+      const request2 = notify(spaced, 'Требуется ваше подтверждение', { body: 'Запустить: npm test' });
+      check(
+        request2.body === 'Рефакторинг моста\nЗапустить: npm test',
+        `название из дерева: ${JSON.stringify(request2)}`,
+      );
+      const renamed = notify(spaced, 'Требуется ваше подтверждение', { body: 'Задача: Рефакторинг моста' });
+      check(
+        renamed.body === 'Рефакторинг моста' && renamed.task === 'Рефакторинг моста',
+        `название из текста против дерева: ${JSON.stringify(renamed)}`,
+      );
+      // После перезагрузки название знает только запись открытого чата — с двойным пробелом; индекс не живой.
+      const store = { [OPEN_KEY]: JSON.stringify({ key: 'k-b', title: 'Отчёт  за год', session: 'sess-b' }) };
+      const restored = await indexPage(shim, 'ready', { status: 'idle', store, pane: 'sess-b' });
+      const fromRecord = notify(restored, 'Требуется ваш ответ', { body: 'Какой вариант выбрать?' });
+      check(
+        fromRecord.body === 'Отчёт за год\nКакой вариант выбрать?',
+        `название из записи: ${JSON.stringify(fromRecord)}`,
+      );
+    },
+  ],
+  // Открыт чат другого рабочего пространства, а в живом индексе открытого пространства — его тёзка. Вопрос
+  // страницы строит панель открытого чата: сессия уведомления — панели, не тёзки, иначе признак «чат открыт» по
+  // идентификатору говорил бы «не открыт», а уведомление связывалось с чужим чатом. Завершение по-прежнему ищет
+  // сессию в индексе по названию.
+  [
+    'тёзка из индекса не выдаёт себя за открытый чат',
+    async (shim) => {
+      const store = { [OPEN_KEY]: JSON.stringify({ key: 'k-x', title: 'Отчёт', session: 'sess-x' }) };
+      const env = await indexPage(shim, 'ready', {
+        sessions: [session('sess-y', 'Отчёт')],
+        store,
+        pane: 'sess-x',
+      });
+      const named = notify(env, 'Требуется ваше подтверждение', { body: 'Задача: Отчёт' });
+      check(named.sid === 'sess-x' && named.open === 1, `вопрос открытого чата: ${JSON.stringify(named)}`);
+      check(named.body === 'Отчёт' && named.task === 'Отчёт', `название открытого чата: ${JSON.stringify(named)}`);
+      const plain = notify(env, 'Требуется ваш ответ', { body: 'Какой вариант выбрать?' });
+      check(plain.sid === 'sess-x' && plain.open === 1, `вопрос без названия в тексте: ${JSON.stringify(plain)}`);
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт' });
+      check(done.sid === 'sess-y' && done.open === 0, `завершение тёзки: ${JSON.stringify(done)}`);
+    },
+  ],
+  // Замечание пользователя 2026-12-14: «показывать при открытом приложении, только если чат не открыт»
+  // подавляет события открытого чата, но не прочих. На списке открытого чата нет — активная строка лишь
+  // последний чат, событие любого чата показывается.
+  [
+    'активная строка списка не признаёт чат открытым',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { sessions: [session('sess-a', 'Отчёт')] });
+      env.add('Отчёт', true, true);
+      env.add('Альфа', true);
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт', tag: 'task-1' });
+      check(done.open === 0, `активная строка признала чат открытым: ${JSON.stringify(done)}`);
+      const question = notify(env, 'Требуется ваш ответ', { body: 'Вопрос' });
+      check(question.open === 0, `вопрос на списке признан открытым чатом: ${JSON.stringify(question)}`);
+    },
+  ],
+  // На странице чата без идентификатора сессии подавление не действует: совпадение названия записи — лишь
+  // тёзка, доказательства нет, событие показывается (замечание пользователя 2026-12-14).
+  [
+    'на странице чата без идентификатора чат не считается открытым',
+    async (shim) => {
+      const store = { [OPEN_KEY]: JSON.stringify({ key: 'k-x', title: 'Отчёт', session: 'sess-x' }) };
+      const env = await indexPage(shim, 'ready', { store, pane: 'sess-x' });
+      const own = notify(env, 'Задача завершена', { body: 'Задача: Отчёт' });
+      check(own.open === 0 && own.sid === '', `название записи признало чат открытым: ${JSON.stringify(own)}`);
+    },
+  ],
+  // Тело уведомления не ограничено, а мост не берёт сообщений длиннее 4096 символов: шим режет тело на размер
+  // переполнения, сообщение остаётся годным (потеря без записи в diag — шаг S-048).
+  [
+    'тело уведомления длиннее предела моста обрезается',
+    (shim) => {
+      const env = makeEnv(shim);
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: ' + 'x'.repeat(6000), tag: 'task-1' });
+      check(
+        JSON.stringify(done).length <= 4096,
+        `сообщение о завершении длиннее предела моста: ${JSON.stringify(done).length}`,
+      );
+      check(done.body.length > 0, `тело завершения обрезано в пустоту: ${JSON.stringify(done)}`);
+      const asked = notify(env, 'Требуется ваш ответ', { body: 'y'.repeat(6000) });
+      check(
+        JSON.stringify(asked).length <= 4096,
+        `сообщение о вопросе длиннее предела моста: ${JSON.stringify(asked).length}`,
+      );
+      check(asked.body.length > 0, `тело вопроса обрезано в пустоту: ${JSON.stringify(asked)}`);
+    },
+  ],
+  // Обход волокон React за сессией уведомления может упасть на неожиданном состоянии страницы, и вендор
+  // глотает исключение — событие терялось без следа. Чтение ограждено: уведомление уходит без сессии.
+  [
+    'сбой чтения индекса не глотает уведомление',
+    async (shim) => {
+      const poisoned = { toString() { throw new Error('index state boom'); } };
+      const env = await indexPage(shim, 'ready', { sessions: [session('sess-a', poisoned)] });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт' });
+      check(done.open === 0 && done.sid === '', `уведомление потеряно в чтении индекса: ${JSON.stringify(done)}`);
+    },
+  ],
+  // Тело короче цели усечения уходит целиком: обычные уведомления шим не режет.
+  [
+    'обычное уведомление уходит без усечения',
+    (shim) => {
+      const env = makeEnv(shim);
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: ' + 'x'.repeat(3000), tag: 'task-1' });
+      check(done.body === 'Задача: ' + 'x'.repeat(3000), `тело обрезано без нужды: ${done.body.length}`);
+    },
+  ],
+  // Пункт 7.28: «Задача завершена» при живой фоновой работе — «Новое сообщение в чате». Сеанс ищется
+  // в живом индексе по названию, как sid: единственное совпадение; признак уходит только завершению.
+  [
+    'фоновая работа: завершение — новое сообщение',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', {
+        sessions: [finished('sess-a', 'Отчёт', 'completedSuccess', true), session('sess-b', 'Сосед')],
+      });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт', tag: 'task-1' });
+      check(done.bg === 1, `признак фоновой работы: ${JSON.stringify(done)}`);
+      check(times(env, 'done_busy') === 1, `счётчик фоновой работы: ${times(env, 'done_busy')}`);
+      check(times(env, 'done_unmatched') === 0, `счётчик неопознанных: ${times(env, 'done_unmatched')}`);
+    },
+  ],
+  [
+    'фоновой работы нет: признак не уходит',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', {
+        sessions: [finished('sess-a', 'Отчёт')],
+      });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт', tag: 'task-1' });
+      check(done.bg === undefined, `признак у завершения без фоновой работы: ${JSON.stringify(done)}`);
+      check(times(env, 'done_busy') === 0 && times(env, 'done_unmatched') === 0, `счётчики: ${env.diags()}`);
+    },
+  ],
+  // Одноимённые сеансы не различить: признак не уходит, причину показывает счётчик done_unmatched.
+  [
+    'одноимённые сессии не дают признака завершения',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', {
+        sessions: [finished('sess-a', 'Отчёт', 'completedSuccess', true), session('sess-b', 'Отчёт')],
+      });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт', tag: 'task-1' });
+      check(done.bg === undefined, `признак у одноимённых сеансов: ${JSON.stringify(done)}`);
+      check(times(env, 'done_unmatched') === 1, `счётчик одноимённых: ${times(env, 'done_unmatched')}`);
+    },
+  ],
+  [
+    'сеанс завершения не найден',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { sessions: [session('sess-b', 'Альфа')] });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт', tag: 'task-1' });
+      check(done.bg === undefined, `признак у незнакомого названия: ${JSON.stringify(done)}`);
+      check(times(env, 'done_unmatched') === 1, `счётчик незнакомых: ${times(env, 'done_unmatched')}`);
+    },
+  ],
+  // Безымянный чат не опознаётся: названия в тексте нет, признак не проверяется, счётчиков нет.
+  [
+    'чат без названия не опознаётся для завершения',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', {
+        sessions: [finished('sess-a', '', 'completedSuccess', true)],
+      });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: ', tag: 'task-1' });
+      check(done.bg === undefined, `признак у безымянного чата: ${JSON.stringify(done)}`);
+      check(times(env, 'done_busy') === 0 && times(env, 'done_unmatched') === 0, `счётчики: ${env.diags()}`);
+    },
+  ],
+  // Неживой индекс сеанс не подтверждает: признак не проверяется, счётчиков нет.
+  [
+    'индекс не живой: признак не проверяется',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', {
+        sessions: [finished('sess-a', 'Отчёт', 'completedSuccess', true)],
+        status: 'connecting',
+      });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт', tag: 'task-1' });
+      check(done.bg === undefined, `признак при неживом индексе: ${JSON.stringify(done)}`);
+      check(times(env, 'done_busy') === 0 && times(env, 'done_unmatched') === 0, `счётчики: ${env.diags()}`);
+    },
+  ],
+  // Без таблицы переводов тип уведомления пуст: признак не проверяется, счётчиков нет.
+  [
+    'нет таблицы переводов: признак не проверяется',
+    async (shim) => {
+      const env = makeEnv(shim);
+      env.lang = 'ru-RU';
+      env.reactPage().set([finished('sess-a', 'Отчёт', 'completedSuccess', true)], 'live');
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false, allChats: true });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт', tag: 'task-1' });
+      check(!done.id, `уведомлению приписан id: ${JSON.stringify(done)}`);
+      check(done.bg === undefined, `признак без таблицы: ${JSON.stringify(done)}`);
+      check(times(env, 'done_busy') === 0 && times(env, 'done_unmatched') === 0, `счётчики: ${env.diags()}`);
+    },
+  ],
+  // Прерванный ход — тоже завершение: признак фоновой работы уходит.
+  [
+    'прерванный ход с фоновой работой отмечается',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', {
+        sessions: [finished('sess-a', 'Отчёт', 'completedInterrupted', true)],
+      });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт', tag: 'task-1' });
+      check(done.bg === 1, `признак у прерванного хода: ${JSON.stringify(done)}`);
+    },
+  ],
+  // Упавший сеанс к завершению не относится: у ошибки своё уведомление, признак не уходит.
+  [
+    'упавший одноимённый сеанс не считается завершением',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', {
+        sessions: [finished('sess-a', 'Отчёт', 'error', true)],
+      });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт', tag: 'task-1' });
+      check(done.bg === undefined, `признак у упавшего сеанса: ${JSON.stringify(done)}`);
+      check(times(env, 'done_unmatched') === 1, `счётчик упавших: ${times(env, 'done_unmatched')}`);
+    },
+  ],
+  // Между концом фоновой работы и следующим ходом чтение может увидеть сеанс без признака — уведомление прежнее.
+  [
+    'сеанс снова выполняется: признака нет',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', {
+        sessions: [session('sess-a', 'Отчёт')],
+      });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт', tag: 'task-1' });
+      check(done.bg === undefined, `признак у вновь работающего сеанса: ${JSON.stringify(done)}`);
+      check(times(env, 'done_busy') === 0 && times(env, 'done_unmatched') === 0, `счётчики: ${env.diags()}`);
+    },
+  ],
+  // Признак уходит только завершению: вопрос и ошибка его не несут, счётчик не растёт.
+  [
+    'вопрос и ошибка признака не несут',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', {
+        sessions: [finished('sess-a', 'Отчёт', 'completedSuccess', true)],
+      });
+      const question = notify(env, 'Требуется ваш ответ', { body: 'Вопрос' });
+      check(question.bg === undefined, `вопрос получил признак: ${JSON.stringify(question)}`);
+      const failed = notify(env, 'Ошибка в задаче', { body: 'Задача: Отчёт' });
+      check(failed.bg === undefined, `ошибка получила признак: ${JSON.stringify(failed)}`);
+      check(times(env, 'done_busy') === 0, `счётчик у чужих типов: ${times(env, 'done_busy')}`);
+    },
+  ],
+  // Пункт 7.29: автоматическая прокрутка длинных названий. Строкам на экране шим посылает события
+  // вендора (mouseenter с задержкой 1 с), скоростью идущих анимаций управляет playbackRate; едет только
+  // то, что на экране, и только при приложении на переднем плане.
+  [
+    'включённая настройка запускает строки на экране',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { config: { autoScroll: true } });
+      const on = env.marqueeRow('Очень длинное название чата, которое не помещается в строку списка');
+      const partial = env.marqueeRow('Наполовину видимое длинное название', { top: -20, bottom: 20 });
+      const below = env.marqueeRow('Название за нижним краем экрана', { top: 900, bottom: 940 });
+      const above = env.marqueeRow('Название над экраном', { top: -60, bottom: -20 });
+      const short = env.add('Короткое', false);
+      env.indexTick();
+      check(on.enters === 1, `строка на экране не запущена: ${on.enters}`);
+      check(partial.enters === 1, `частично видимая строка не запущена: ${partial.enters}`);
+      check(below.enters === 0 && above.enters === 0, `строки за экраном запущены: ${below.enters}/${above.enters}`);
+      check(!short.box, `короткой строке досталась рамка бегущей строки`);
+      env.vendorWait();
+      check(on.box.getAnimations().length === 2, `у строки не две анимации вендора: ${on.box.getAnimations().length}`);
+    },
+  ],
+  [
+    'шаги опроса не повторяют запуск строки',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { config: { autoScroll: true } });
+      const row = env.marqueeRow('Длинное название');
+      env.indexTick();
+      check(row.enters === 1, `строка не запущена: ${row.enters}`);
+      for (let step = 0; step < 3; step++) env.indexTick();
+      check(row.enters === 1, `повтор до запуска вендора: ${row.enters}`);
+      env.vendorWait();
+      for (let step = 0; step < 3; step++) env.indexTick();
+      check(row.enters === 1, `повтор при едущей строке: ${row.enters}`);
+      // Срок повтора истёк, а строка всё ещё едет: повтор держит идущая анимация, а не срок.
+      env.clock(2300);
+      env.indexTick();
+      check(row.enters === 1, `повтор по истечении срока при едущей строке: ${row.enters}`);
+      check(row.leaves === 0, `остановка без причины: ${row.leaves}`);
+    },
+  ],
+  [
+    'выключенная настройка останавливает строки',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { config: { autoScroll: true } });
+      const first = env.marqueeRow('Первое длинное название');
+      const second = env.marqueeRow('Второе длинное название');
+      env.indexTick();
+      check(first.enters === 1 && second.enters === 1, `строки не запущены: ${first.enters}/${second.enters}`);
+      env.window.ZcodeShim.configure({ autoScroll: false });
+      check(first.leaves === 1 && second.leaves === 1, `строки не остановлены: ${first.leaves}/${second.leaves}`);
+      env.indexTick();
+      env.indexTick();
+      check(first.enters === 1 && second.enters === 1, `выключенная настройка запускает строки: ${first.enters}`);
+    },
+  ],
+  [
+    'строка уходит с экрана и возвращается',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { config: { autoScroll: true } });
+      const row = env.marqueeRow('Длинное название');
+      env.indexTick();
+      check(row.enters === 1, `строка не запущена: ${row.enters}`);
+      row.rect = { top: 900, bottom: 940 };
+      env.indexTick();
+      check(row.leaves === 1, `ушедшая строка не остановлена: ${row.leaves}`);
+      row.rect = { top: 10, bottom: 50 };
+      env.indexTick();
+      check(row.enters === 2, `вернувшаяся строка не запущена: ${row.enters}`);
+    },
+  ],
+  [
+    'скрытая страница останавливает строки',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { config: { autoScroll: true } });
+      const row = env.marqueeRow('Длинное название');
+      env.indexTick();
+      check(row.enters === 1, `строка не запущена: ${row.enters}`);
+      env.setHidden(true);
+      check(row.leaves === 1, `скрытая страница не остановила строку: ${row.leaves}`);
+      env.indexTick();
+      check(row.enters === 1, `скрытая страница запускает строку: ${row.enters}`);
+      env.setHidden(false);
+      check(row.enters === 2, `возврат страницы не запустил строку: ${row.enters}`);
+    },
+  ],
+  [
+    'фон приложения останавливает строки',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { config: { autoScroll: true, foreground: true } });
+      const row = env.marqueeRow('Длинное название');
+      env.indexTick();
+      check(row.enters === 1, `строка не запущена: ${row.enters}`);
+      env.window.ZcodeShim.configure({ foreground: false });
+      check(row.leaves === 1, `фон не остановил строку: ${row.leaves}`);
+      env.window.ZcodeShim.configure({ foreground: true });
+      check(row.enters === 2, `возврат из фона не запустил строку: ${row.enters}`);
+    },
+  ],
+  // Настоящие события строки идут и вендору, и слушателям шима: вендор сам перезапускает строку своей
+  // задержкой, шим лишь не сбивает её; остановленная пользователем строка запускается следующим шагом.
+  [
+    'настоящие события строки не сбивают автозапуск',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { config: { autoScroll: true } });
+      const row = env.marqueeRow('Длинное название');
+      env.indexTick();
+      check(row.enters === 1, `строка не запущена: ${row.enters}`);
+      row.dispatchEvent({ type: 'mouseenter' });
+      check(row.enters === 2, `настоящее наведение не дошло до вендора: ${row.enters}`);
+      env.indexTick();
+      check(row.enters === 2, `настоящее наведение сбито шагом опроса: ${row.enters}`);
+      row.dispatchEvent({ type: 'mouseleave' });
+      check(row.leaves === 1, `настоящий уход не дошёл до вендора: ${row.leaves}`);
+      env.indexTick();
+      check(row.enters === 3, `остановленная пользователем строка не запущена: ${row.enters}`);
+      // Уход с рамки названия — ребёнка строки — слушателю вендора не виден: строка продолжает ехать.
+      env.fire('mouseleave', row.box);
+      env.indexTick();
+      check(row.enters === 3 && row.leaves === 1, `событие рамки тронуло строку: ${row.enters}/${row.leaves}`);
+    },
+  ],
+  // Вендор мог остановить строку без mouseleave — после смены названия или ширины: шим перезапускает её
+  // после срока повтора, но не чаще.
+  [
+    'остановленная вендором строка запускается снова',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { config: { autoScroll: true } });
+      const row = env.marqueeRow('Длинное название');
+      env.indexTick();
+      check(row.enters === 1, `строка не запущена: ${row.enters}`);
+      env.vendorWait();
+      env.stopVendor(row);
+      env.indexTick();
+      check(row.enters === 1, `остановленная строка перезапущена до срока: ${row.enters}`);
+      env.clock(2300);
+      env.indexTick();
+      check(row.enters === 2, `остановленная строка не перезапущена после срока: ${row.enters}`);
+      env.indexTick();
+      check(row.enters === 2, `перезапуск повторяется: ${row.enters}`);
+    },
+  ],
+  [
+    'множитель меняет скорость анимаций',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { config: { autoScroll: true, scrollRate: 4 } });
+      const row = env.marqueeRow('Длинное название');
+      env.indexTick();
+      check(row.enters === 1, `строка не запущена: ${row.enters}`);
+      env.vendorWait();
+      const animations = row.box.getAnimations();
+      check(animations.length === 2, `у строки не две анимации вендора: ${animations.length}`);
+      check(animations.every((animation) => animation.playbackRate === 4), `анимации созданы не со скоростью 4: ${animations.map((a) => a.playbackRate)}`);
+      // Прочие анимации страницы множитель не трогает: спиннер состояния живёт на строке, не в рамке.
+      const spinner = env.animate.call(row, 'спиннер');
+      check(spinner.playbackRate === 1, `чужая анимация ускорена: ${spinner.playbackRate}`);
+      // Смена множителя идёт и уже запущенным строкам; выключение возвращает скорость страницы. Конфиг полный —
+      // как у приложения: shimConfig всегда несёт все поля, в том числе множитель при выключенной настройке.
+      env.window.ZcodeShim.configure({ scrollRate: 0.5 });
+      check(animations.every((animation) => animation.playbackRate === 0.5), `идущие анимации не замедлены: ${animations.map((a) => a.playbackRate)}`);
+      env.window.ZcodeShim.configure({ autoScroll: false, scrollRate: 4 });
+      check(animations.every((animation) => animation.playbackRate === 1), `выключение не вернуло скорость страницы: ${animations.map((a) => a.playbackRate)}`);
+    },
+  ],
+  // Уменьшение анимации останавливает прокрутку — и не запускает её вовсе; родной запрос движения остаётся
+  // родным и при включённом индикаторе статуса (обёртка производительности подменяет только своё значение).
+  [
+    'уменьшение анимации останавливает строки',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready');
+      env.setReduceMotion(true);
+      env.window.ZcodeShim.configure({ autoScroll: true });
+      const row = env.marqueeRow('Длинное название');
+      env.indexTick();
+      check(row.enters === 0, `уменьшение анимации не остановило запуск: ${row.enters}`);
+      env.setReduceMotion(false);
+      env.indexTick();
+      check(row.enters === 1, `после снятия строка не запущена: ${row.enters}`);
+      env.setReduceMotion(true);
+      env.indexTick();
+      check(row.leaves === 1, `едущие строки не остановлены: ${row.leaves}`);
+      env.setReduceMotion(false);
+      // Выборка кружков: обёртка производительности примет следующий запрос matchMedia за запрос
+      // индикатора и ответит подменённым значением. Автопрокрутка читает движение родным запросом —
+      // включённый индикатор не останавливает её: configure сразу ведёт строку после остановки.
+      env.circles();
+      env.window.ZcodeShim.configure({ staticIndicator: true });
+      check(row.enters === 2, `индикатор статуса закрыл автозапуск: ${row.enters}`);
+      env.window.ZcodeShim.configure({ staticIndicator: false });
+    },
+  ],
+  [
+    'счётчики scroll_on и scroll_off',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready');
+      check(times(env, 'scroll_on') === 0, `счётчик без настройки: ${env.diags()}`);
+      env.window.ZcodeShim.configure({ autoScroll: true });
+      check(times(env, 'scroll_on') === 1, `счётчик включения: ${env.diags()}`);
+      env.window.ZcodeShim.configure({ autoScroll: true });
+      env.window.ZcodeShim.configure({ scrollRate: 2 });
+      check(times(env, 'scroll_on') === 1, `повторное включение считает: ${env.diags()}`);
+      env.window.ZcodeShim.configure({ foreground: false });
+      check(times(env, 'scroll_off') === 0, `смена фона дала счётчик: ${env.diags()}`);
+      env.window.ZcodeShim.configure({ autoScroll: false });
+      check(times(env, 'scroll_off') === 1, `счётчик выключения: ${env.diags()}`);
+    },
+  ],
+  // Спиннер состояния живёт на строке, а не в рамке названия: анимация строки не значит едущее название.
+  [
+    'спиннер в строке не считается прокруткой',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { config: { autoScroll: true } });
+      const row = env.marqueeRow('Длинное название');
+      env.indexTick();
+      check(row.enters === 1, `строка не запущена: ${row.enters}`);
+      env.vendorWait();
+      env.stopVendor(row);
+      env.animate.call(row, 'спиннер');
+      check(row.getAnimations().length === 1, `спиннер не на строке: ${row.getAnimations().length}`);
+      check(row.box.getAnimations().length === 0, `рамка названия несёт анимации: ${row.box.getAnimations().length}`);
+      env.clock(2300);
+      env.indexTick();
+      check(row.enters === 2, `строка со спиннером не перезапущена: ${row.enters}`);
+    },
+  ],
+  // Без настройки строки не запускаются вовсе; обёртка animate возвращает родную скорость.
+  [
+    'без настройки строки не запускаются',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready');
+      const row = env.marqueeRow('Длинное название');
+      env.indexTick();
+      env.indexTick();
+      check(row.enters === 0, `без настройки строка запущена: ${row.enters}`);
+      const animation = env.animate.call(row.box.track, 'сдвиг');
+      check(animation.playbackRate === 1, `обёртка тронула скорость: ${animation.playbackRate}`);
+    },
+  ],
+  // Некорректный множитель даёт скорость страницы: строка и прочее не число.
+  [
+    'некорректный множитель даёт скорость страницы',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready');
+      for (const rate of ['fast', 0, NaN, 100, undefined]) {
+        env.window.ZcodeShim.configure({ autoScroll: true, scrollRate: rate });
+        const row = env.marqueeRow('Название со множителем ' + String(rate));
+        row.dispatchEvent({ type: 'mouseenter' });
+        env.vendorWait();
+        const animations = row.box.getAnimations();
+        check(animations.length === 2, `у строки не две анимации: ${animations.length}`);
+        check(animations.every((animation) => animation.playbackRate === 1), `множитель ${String(rate)} применён: ${animations.map((a) => a.playbackRate)}`);
+      }
+      env.window.ZcodeShim.configure({ autoScroll: false });
+    },
+  ],
+  [
+    'страница без строк не ошибается',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { config: { autoScroll: true, scrollRate: 2 } });
+      env.indexTick();
+      env.setHidden(true);
+      env.setHidden(false);
+      check(env.rows.length === 0, `на пустой странице есть строки: ${env.rows.length}`);
+      check(env.sent.every((message) => message.m !== 'notify'), `лишние уведомления: ${env.sent.length}`);
+    },
+  ],
+  // Заглушка без Element: обёртке animate взяться не из чего — configure не бросает, шим работает.
+  [
+    'окружение без animate не мешает шиму',
+    async (shim) => {
+      const env = makeEnv(shim, null, { bare: true });
+      env.window.ZcodeShim.configure({
+        bypass: false,
+        reopen: false,
+        autoScroll: true,
+        scrollRate: 4,
+      });
+      await expectFallback(env, 'без Element и matchMedia');
+    },
+  ],
+  [
+    'строка удалена из документа',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready', { config: { autoScroll: true } });
+      const row = env.marqueeRow('Длинное название');
+      env.rows.splice(env.rows.indexOf(row), 1);
+      env.indexTick();
+      env.indexTick();
+      check(row.enters === 0 && row.leaves === 0, `удалённой строке посланы события: ${row.enters}/${row.leaves}`);
+    },
+  ],
+  // Обёртка animate ставится один раз на старте документа, настройка её не переустанавливает.
+  [
+    'обёртка animate не переустанавливается настройкой',
+    async (shim) => {
+      const env = await indexPage(shim, 'ready');
+      const wrapper = env.animate;
+      env.window.ZcodeShim.configure({ autoScroll: true, scrollRate: 3 });
+      env.window.ZcodeShim.configure({ autoScroll: false });
+      env.window.ZcodeShim.configure({ staticIndicator: true });
+      check(env.animate === wrapper, `настройка переустановила обёртку animate`);
+    },
+  ],
+  // Автоодобрение (пункт 7.45): вид запроса решает чистая таблица, переключатели независимы.
+  [
+    'автоодобрение: таблица решения',
+    async (shim) => {
+      const cases = [
+        { note: 'запуск рабочего процесса', card: { requestId: 'wf', kind: 'CreateWorkflow' }, config: { workflow: true }, expected: ['allowOnce'] },
+        { note: 'правка рабочего процесса', card: { requestId: 'amend', kind: 'AmendWorkflow' }, config: { workflow: true }, expected: ['allowOnce'] },
+        { note: 'отверстие рабочего процесса', card: { requestId: 'hole', kind: 'FillWorkflowHole' }, config: { workflow: true }, expected: ['allowOnce'] },
+        { note: 'запрос субагента', card: { requestId: 'sub', kind: 'Bash', origin: { kind: 'subagent' } }, config: { subagents: true }, expected: ['allowOnce'] },
+        {
+          note: 'субагент важнее вида рабочего процесса',
+          card: { requestId: 'subwf', kind: 'CreateWorkflow', origin: { kind: 'subagent' } },
+          config: { workflow: true, subagents: true },
+          expected: ['allowOnce'],
+        },
+        {
+          note: 'полный доступ',
+          card: { requestId: 'fa', kind: 'Bash', modeSwitch: 'fullAccessOnly' },
+          config: { fullAccess: true, confirm: true },
+          expected: ['fullAccess'],
+        },
+        {
+          note: 'обычный инструмент без полного доступа',
+          card: { requestId: 'plain', kind: 'Bash' },
+          config: { fullAccess: true, workflow: true, subagents: true },
+          expected: [],
+        },
+        {
+          note: 'modeSwitch без опции полного доступа',
+          card: { requestId: 'noopt', kind: 'Bash', modeSwitch: 'choose', fullAccess: false },
+          config: { fullAccess: true, confirm: true },
+          expected: [],
+        },
+      ];
+      for (const item of cases) {
+        const { options } = await autoOutcome(shim, item.card, autoConfig(item.config));
+        check(
+          JSON.stringify(options) === JSON.stringify(item.expected),
+          `${item.note}: ответы ${JSON.stringify(options)}, ожидались ${JSON.stringify(item.expected)}`,
+        );
+      }
+    },
+  ],
+  // До двух секунд после появления карточки шим не действует; действие — на границе паузы.
+  [
+    'автоодобрение: пауза перед действием',
+    async (shim) => {
+      const env = await autoPage(shim, { config: autoConfig({ workflow: true }) });
+      env.permissionCard({ requestId: 'wait', kind: 'CreateWorkflow' });
+      env.indexTick();
+      env.clock(1999);
+      env.indexTick();
+      check(env.responses.length === 0, `действие раньше двух секунд: ${JSON.stringify(env.responses)}`);
+      env.clock(1);
+      env.indexTick();
+      check(env.responses.length === 1, `действия на границе паузы нет: ${JSON.stringify(env.responses)}`);
+    },
+  ],
+  // fullAccessOnly: выбора режима нет — шим сразу жмёт опцию полного доступа, затем подтверждает окно.
+  [
+    'автоодобрение: полный доступ без выбора режима',
+    async (shim) => {
+      const env = await autoPage(shim, { config: autoConfig({ fullAccess: true, confirm: true }) });
+      const card = env.permissionCard({ requestId: 'fa-only', kind: 'Bash', modeSwitch: 'fullAccessOnly' });
+      autoRun(env);
+      const options = env.responses.map((response) => response.optionId);
+      check(JSON.stringify(options) === '["fullAccess"]', `ответы: ${JSON.stringify(options)}`);
+      check(card.allowClicks === 1, `нажатий опции полного доступа: ${card.allowClicks}`);
+      check(env.keydowns.length === 0, `нажатия клавиш без выбора режима: ${env.keydowns.length}`);
+      check(env.card === null, 'карточка не закрылась после ответа');
+      const kinds = autoDiags(env).map((message) => message.kind);
+      check(
+        JSON.stringify(kinds) === '["full_access","full_access_confirm"]',
+        `события auto_approve: ${JSON.stringify(autoDiags(env))}`,
+      );
+    },
+  ],
+  // choose: сначала «Полный доступ» в списке режимов (ArrowDown и пункт), затем опция карточки.
+  [
+    'автоодобрение: выбор режима при choose',
+    async (shim) => {
+      const env = await autoPage(shim, { config: autoConfig({ fullAccess: true, confirm: true }) });
+      const card = env.permissionCard({ requestId: 'fa-choose', kind: 'Bash', modeSwitch: 'choose', picker: true, mode: 'guarded' });
+      autoRun(env);
+      const options = env.responses.map((response) => response.optionId);
+      check(JSON.stringify(options) === '["fullAccess"]', `ответы: ${JSON.stringify(options)}`);
+      check(env.keydowns.some((event) => event.key === 'ArrowDown'), 'нет ArrowDown на выборе режима');
+      check(card.yoloClicks === 1, `нажатий пункта полного доступа: ${card.yoloClicks}`);
+      check(card.pickerMode === 'yolo', `режим после выбора: ${card.pickerMode}`);
+      check(card.allowClicks === 1, `нажатий опции полного доступа: ${card.allowClicks}`);
+    },
+  ],
+  // Пикер уже в режиме yolo: выбор режима не повторяется, сразу нажимается опция полного доступа.
+  [
+    'автоодобрение: пикер уже в режиме полного доступа',
+    async (shim) => {
+      const env = await autoPage(shim, { config: autoConfig({ fullAccess: true, confirm: false }) });
+      const card = env.permissionCard({
+        requestId: 'fa-yolo',
+        kind: 'Bash',
+        modeSwitch: 'choose',
+        picker: true,
+        mode: 'yolo',
+      });
+      autoRun(env);
+      check(env.keydowns.length === 0, `ArrowDown при готовом режиме: ${env.keydowns.length}`);
+      check(card.yoloClicks === 0, `нажатий пункта режима: ${card.yoloClicks}`);
+      check(card.allowClicks === 1, `нажатий опции полного доступа: ${card.allowClicks}`);
+      check(card.pickerMode === 'yolo', `режим после действия: ${card.pickerMode}`);
+    },
+  ],
+  // Рабочий процесс: переключатель workflow нажимает «Разрешить» на карточке.
+  [
+    'автоодобрение: рабочий процесс',
+    async (shim) => {
+      const env = await autoPage(shim, { config: autoConfig({ workflow: true }) });
+      const card = env.permissionCard({ requestId: 'wf-only', kind: 'CreateWorkflow' });
+      autoRun(env);
+      const options = env.responses.map((response) => response.optionId);
+      check(JSON.stringify(options) === '["allowOnce"]', `ответы: ${JSON.stringify(options)}`);
+      check(card.optionClicks === 1, `нажатий «Разрешить»: ${card.optionClicks}`);
+      check(autoDiags(env).length === 1, `события auto_approve: ${JSON.stringify(autoDiags(env))}`);
+    },
+  ],
+  // Запрос субагента: свой переключатель, полного доступа на карточке нет.
+  [
+    'автоодобрение: запрос субагента',
+    async (shim) => {
+      const env = await autoPage(shim, { config: autoConfig({ subagents: true }) });
+      const card = env.permissionCard({ requestId: 'sub-only', kind: 'Bash', origin: { kind: 'subagent' }, fullAccess: false });
+      autoRun(env);
+      const options = env.responses.map((response) => response.optionId);
+      check(JSON.stringify(options) === '["allowOnce"]', `ответы: ${JSON.stringify(options)}`);
+      check(card.optionClicks === 1, `нажатий «Разрешить»: ${card.optionClicks}`);
+      check(env.keydowns.length === 0, `нажатия клавиш на карточке субагента: ${env.keydowns.length}`);
+    },
+  ],
+  // Проект открытого чата не отмечен: шим не ищет действия и не нажимает.
+  [
+    'автоодобрение: проект вне списка',
+    async (shim) => {
+      // Контроль: тот же чат в проекте из списка одобряется.
+      const allowed = await autoPage(shim, { config: autoConfig({ fullAccess: true, confirm: true }) });
+      allowed.permissionCard({ requestId: 'inside', kind: 'Bash', modeSwitch: 'fullAccessOnly' });
+      autoRun(allowed);
+      check(allowed.responses.length === 1, `контроль не одобрен: ${JSON.stringify(allowed.responses)}`);
+
+      const env = await autoPage(shim, {
+        tree: [task('sess-a', 'Отчёт', { project: 'site' })],
+        projects: [PROJECT, { id: 'site', hostId: 'local' }],
+        config: autoConfig({ fullAccess: true, confirm: true, workflow: true, subagents: true, projects: [AUTO_PROJECT_KEY] }),
+      });
+      env.permissionCard({ requestId: 'outside', kind: 'Bash', modeSwitch: 'fullAccessOnly' });
+      autoRun(env);
+      check(env.responses.length === 0, `ответы в чужом проекте: ${JSON.stringify(env.responses)}`);
+    },
+  ],
+  // Чат без проекта («Задачи») действует только при отмеченной пустой строке в списке.
+  [
+    'автоодобрение: задачи без проекта',
+    async (shim) => {
+      const tree = [task('sess-a', 'Заметка', { project: null })];
+      const marked = await autoPage(shim, {
+        tree,
+        config: autoConfig({ fullAccess: true, confirm: true, projects: [''] }),
+      });
+      marked.permissionCard({ requestId: 'tasks', kind: 'Bash', modeSwitch: 'fullAccessOnly' });
+      autoRun(marked);
+      const options = marked.responses.map((response) => response.optionId);
+      check(JSON.stringify(options) === '["fullAccess"]', `ответы при отмеченных «Задачах»: ${JSON.stringify(options)}`);
+
+      const unmarked = await autoPage(shim, {
+        tree,
+        config: autoConfig({ fullAccess: true, confirm: true, projects: [AUTO_PROJECT_KEY] }),
+      });
+      unmarked.permissionCard({ requestId: 'tasks-off', kind: 'Bash', modeSwitch: 'fullAccessOnly' });
+      autoRun(unmarked);
+      check(unmarked.responses.length === 0, `ответы без отметки «Задач»: ${JSON.stringify(unmarked.responses)}`);
+    },
+  ],
+  // Выключенные переключатели и пустой список проектов: работы нет.
+  [
+    'автоодобрение: переключатели выключены',
+    async (shim) => {
+      // Контроль: включённый переключатель того же запроса действует.
+      const on = await autoPage(shim, { config: autoConfig({ fullAccess: true, confirm: true }) });
+      on.permissionCard({ requestId: 'on', kind: 'Bash', modeSwitch: 'fullAccessOnly' });
+      autoRun(on);
+      check(on.responses.length === 1, `контроль не одобрен: ${JSON.stringify(on.responses)}`);
+
+      const env = await autoPage(shim, { config: autoConfig({}) });
+      env.permissionCard({ requestId: 'off', kind: 'Bash', modeSwitch: 'fullAccessOnly' });
+      autoRun(env);
+      check(env.responses.length === 0, `ответы при выключенных переключателях: ${JSON.stringify(env.responses)}`);
+
+      const empty = await autoPage(shim, {
+        config: autoConfig({ fullAccess: true, confirm: true, workflow: true, subagents: true, projects: [] }),
+      });
+      empty.permissionCard({ requestId: 'empty', kind: 'Bash', modeSwitch: 'fullAccessOnly' });
+      autoRun(empty);
+      check(empty.responses.length === 0, `ответы при пустом списке проектов: ${JSON.stringify(empty.responses)}`);
+    },
+  ],
+  // Нажатие, клавиша или фокус пользователя на карточке оставляют запрос ему.
+  [
+    'автоодобрение: захват пользователем',
+    async (shim) => {
+      // Контроль: без действия пользователя тот же запрос одобряется.
+      const control = await autoPage(shim, { config: autoConfig({ fullAccess: true, confirm: true }) });
+      control.permissionCard({ requestId: 'user-control', kind: 'Bash', modeSwitch: 'fullAccessOnly' });
+      autoRun(control);
+      check(control.responses.length === 1, `контроль не одобрен: ${JSON.stringify(control.responses)}`);
+
+      for (const type of ['pointerdown', 'keydown', 'focusin']) {
+        const env = await autoPage(shim, { config: autoConfig({ fullAccess: true, confirm: true }) });
+        const card = env.permissionCard({ requestId: `user-${type}`, kind: 'Bash', modeSwitch: 'fullAccessOnly' });
+        // Клавиша может прийти с опции полного доступа — она тоже внутри карточки.
+        env.fire(type, type === 'keydown' ? card.allowSwitch : card.allowOnce);
+        autoRun(env);
+        check(env.responses.length === 0, `${type}: запрос забран у пользователя: ${JSON.stringify(env.responses)}`);
+      }
+    },
+  ],
+  // Действие пользователя внутри окна полного доступа оставляет окно ему: шим его не подтверждает.
+  [
+    'автоодобрение: захват пользователем в окне',
+    async (shim) => {
+      for (const type of ['pointerdown', 'keydown', 'focusin']) {
+        const env = await autoPage(shim, { config: autoConfig({ fullAccess: false, confirm: true }) });
+        const dialog = env.openYoloConfirm(() => {});
+        // Первый проход шим видит окно, но подтвердить не может: кнопка заблокирована. Дальше её разблокируют,
+        // и только захват пользователя мешает подтверждению.
+        Object.defineProperty(dialog.confirm, 'disabled', { get: () => true, configurable: true });
+        autoRun(env, 1);
+        check(dialog.risk.clicks === 1, `${type}: отметка о риске не поставлена: ${dialog.risk.clicks}`);
+        Object.defineProperty(dialog.confirm, 'disabled', {
+          get: () => !dialog.state.checked,
+          configurable: true,
+        });
+        env.fire(type, dialog.risk);
+        autoRun(env);
+        check(
+          dialog.confirm.clicks === 0,
+          `${type}: шим подтвердил окно после действия пользователя: ${dialog.confirm.clicks}`,
+        );
+      }
+    },
+  ],
+  // Один запрос — один раз: память процесса и localStorage переживают перезагрузку страницы.
+  [
+    'автоодобрение: один раз на запрос после перезагрузки',
+    async (shim) => {
+      const store = {};
+      const first = await autoPage(shim, {
+        store,
+        config: autoConfig({ fullAccess: true, confirm: true }),
+      });
+      first.permissionCard({ requestId: 'same', kind: 'Bash', modeSwitch: 'fullAccessOnly' });
+      autoRun(first);
+      check(first.responses.length === 1, `первая страница: ${JSON.stringify(first.responses)}`);
+      check(
+        typeof store['zcodeAgent:autoApproved:v1'] === 'string',
+        `память запросов не записана: ${Object.keys(store)}`,
+      );
+
+      const second = await autoPage(shim, {
+        store,
+        config: autoConfig({ fullAccess: true, confirm: true }),
+      });
+      second.permissionCard({ requestId: 'same', kind: 'Bash', modeSwitch: 'fullAccessOnly' });
+      autoRun(second);
+      check(second.responses.length === 0, `после перезагрузки запрос одобрен снова: ${JSON.stringify(second.responses)}`);
+    },
+  ],
+  // Вытеснение памяти — по порядку появления, а не по порядку ключей объекта: числовые id перечисляются
+  // по возрастанию, и «самым старым» оказывался бы не тот идентификатор.
+  [
+    'автоодобрение: память вытесняет старейший идентификатор',
+    async (shim) => {
+      const order = [
+        ...Array.from({ length: 50 }, (_, at) => String(50 + at)),
+        ...Array.from({ length: 50 }, (_, at) => String(at)),
+      ];
+      const store = { 'zcodeAgent:autoApproved:v1': JSON.stringify(order) };
+      const env = await autoPage(shim, { store, config: autoConfig({ workflow: true }) });
+      env.permissionCard({ requestId: 'new-id', kind: 'CreateWorkflow' });
+      autoRun(env);
+      const saved = JSON.parse(store['zcodeAgent:autoApproved:v1']);
+      check(saved.length === 100, `размер памяти: ${saved.length}`);
+      check(!saved.includes('50'), `вытеснен не старейший идентификатор: ${saved.slice(0, 3)}`);
+      check(saved.includes('0'), 'числовой ключ вытеснен по порядку Object.keys');
+      check(saved[0] === '51' && saved.at(-1) === 'new-id', `порядок памяти: ${saved.slice(0, 3)} … ${saved.at(-1)}`);
+
+      // Карта в памяти должна совпадать с порядком: вытесненный '50' забыт, оставшийся '0' помнится. Иначе
+      // localStorage сходится, а повтор запроса расходится с ним — мутация delete ids[Object.keys(ids)[0]]
+      // при сохранённом approvedOrder.shift().
+      env.permissionCard({ requestId: '50', kind: 'CreateWorkflow' });
+      autoRun(env);
+      check(
+        env.responses.length === 2 && env.responses.at(-1).requestId === '50',
+        `вытесненный идентификатор остался в памяти: ${JSON.stringify(env.responses)}`,
+      );
+      env.permissionCard({ requestId: '0', kind: 'CreateWorkflow' });
+      autoRun(env);
+      check(
+        env.responses.length === 2,
+        `оставшийся идентификатор забыт картой памяти: ${JSON.stringify(env.responses)}`,
+      );
+    },
+  ],
+  // Оставшаяся после ответа карточка: не более трёх повторов, не чаще раза в 2 секунды.
+  [
+    'автоодобрение: предел повторов',
+    async (shim) => {
+      const env = await autoPage(shim, { config: autoConfig({ fullAccess: true, confirm: true }) });
+      env.permissionCard({ requestId: 'stuck', kind: 'Bash', modeSwitch: 'fullAccessOnly', stuck: true });
+      autoRun(env, 12);
+      const responses = env.responses;
+      check(responses.length >= 2, `повторов не было: ${responses.length}`);
+      check(responses.length <= 4, `больше трёх повторов: ${responses.length}`);
+      for (let at = 1; at < responses.length; at += 1) {
+        const gap = responses[at].at - responses[at - 1].at;
+        check(gap >= 2000, `повтор раньше двух секунд: ${gap}`);
+      }
+    },
+  ],
+  // Выбор режима не применился: не больше трёх повторов, не чаще раза в 2 секунды, затем шим отступает.
+  [
+    'автоодобрение: предел повторов выбора режима',
+    async (shim) => {
+      const env = await autoPage(shim, { config: autoConfig({ fullAccess: true, confirm: false }) });
+      const card = env.permissionCard({
+        requestId: 'stuck-picker',
+        kind: 'Bash',
+        modeSwitch: 'choose',
+        picker: true,
+        mode: 'guarded',
+      });
+      // Вендор не переключает режим: пункт списка не срабатывает.
+      card.yolo.click = () => {};
+      autoRun(env, 12);
+      const downs = env.keydowns.filter((event) => event.key === 'ArrowDown');
+      check(downs.length === 4, `ArrowDown за прогон: ${downs.length}`);
+      for (let at = 1; at < downs.length; at += 1) {
+        const gap = downs[at].at - downs[at - 1].at;
+        check(gap >= 2000, `повтор выбора режима раньше двух секунд: ${gap}`);
+      }
+      check(card.allowClicks === 0, `опция полного доступа нажата без режима: ${card.allowClicks}`);
+    },
+  ],
+  // Пока страница отвечает (responding), шим не действует; после ответа — действует.
+  [
+    'автоодобрение: ответ страницы',
+    async (shim) => {
+      const env = await autoPage(shim, { config: autoConfig({ workflow: true }) });
+      const card = env.permissionCard({ requestId: 'responding', kind: 'CreateWorkflow', responding: true });
+      autoRun(env, 3);
+      check(env.responses.length === 0, `действие при responding: ${JSON.stringify(env.responses)}`);
+      card.responding = false;
+      autoRun(env, 3);
+      check(env.responses.length === 1, `после ответа страницы действия нет: ${JSON.stringify(env.responses)}`);
+    },
+  ],
+  // Подтверждение полного доступа работает и без переключателя выбора полного доступа: окно от ручной смены режима.
+  [
+    'автоодобрение: подтверждение при выключенном полном доступе',
+    async (shim) => {
+      const env = await autoPage(shim, { config: autoConfig({ fullAccess: false, confirm: true }) });
+      let confirmed = 0;
+      const dialog = env.openYoloConfirm(() => {
+        confirmed += 1;
+      });
+      autoRun(env);
+      check(dialog.risk.clicks === 1, `нажатий отметки о риске: ${dialog.risk.clicks}`);
+      check(dialog.state.checked === true, 'отметка о риске не поставлена');
+      check(dialog.confirm.clicks === 1, `нажатий подтверждения: ${dialog.confirm.clicks}`);
+      check(confirmed === 1, `окно не подтверждено: ${confirmed}`);
+      check(env.responses.length === 0, `карточки не было, а ответ отправлен: ${JSON.stringify(env.responses)}`);
+    },
+  ],
+  // Изменение DOM запускает проверку, не дожидаясь шага опроса.
+  [
+    'автоодобрение: мутации вызывают проверку',
+    async (shim) => {
+      const env = await autoPage(shim, { config: autoConfig({ fullAccess: true, confirm: true }) });
+      env.permissionCard({ requestId: 'mutation', kind: 'Bash', modeSwitch: 'fullAccessOnly' });
+      // Каждый проход — проверка по мутации: первый видит карточку, второй выбирает полный доступ, третий
+      // подтверждает окно.
+      for (let round = 0; round < 4; round += 1) {
+        env.clock(2100);
+        env.mutate();
+        await wait(250);
+      }
+      const options = env.responses.map((response) => response.optionId);
+      check(JSON.stringify(options) === '["fullAccess"]', `ответы после мутаций: ${JSON.stringify(options)}`);
+      const kinds = autoDiags(env).map((message) => message.kind);
+      check(
+        JSON.stringify(kinds) === '["full_access","full_access_confirm"]',
+        `события auto_approve: ${JSON.stringify(autoDiags(env))}`,
+      );
+    },
+  ],
+  // Проекты дерева уходят сообщением projects при первом готовом дереве и по изменению набора.
+  [
+    'автоодобрение: проекты страницы сообщаются по изменению',
+    async (shim) => {
+      const firstProjects = [
+        { id: 'proj-main', hostId: 'local', name: 'Проект' },
+        { id: 'site', hostId: 'remote', name: 'Сайт' },
+      ];
+      const env = await indexPage(shim, 'ready', {
+        tree: [task('sess-a', 'Отчёт')],
+        projects: firstProjects,
+        config: autoConfig({ fullAccess: true }),
+      });
+      env.indexTick();
+      const reports = () => env.sent.filter((message) => message.m === 'projects');
+      check(reports().length >= 1, `сообщений projects нет: ${JSON.stringify(env.sent)}`);
+      const items = reports()[0].items;
+      check(
+        JSON.stringify(items) ===
+          JSON.stringify([
+            { key: 'local::proj-main', name: 'Проект' },
+            { key: 'remote::site', name: 'Сайт' },
+          ]),
+        `проекты: ${JSON.stringify(items)}`,
+      );
+      const before = reports().length;
+      env.indexTick();
+      check(reports().length === before, `повтор без изменения набора: ${reports().length - before}`);
+      env.reactPage().setTree(
+        [task('sess-a', 'Отчёт')],
+        [firstProjects[0], { ...firstProjects[1], deleted: true }],
+      );
+      env.indexTick();
+      check(reports().length === before + 1, `сообщение после изменения набора: ${reports().length - before}`);
+      check(
+        JSON.stringify(reports().at(-1).items) === JSON.stringify([{ key: 'local::proj-main', name: 'Проект' }]),
+        `проекты после удаления: ${JSON.stringify(reports().at(-1).items)}`,
+      );
+    },
+  ],
+// Сообщение projects не превышает предел моста: не больше 64 записей и не длиннее 4096 символов.
+  [
+    'автоодобрение: предел сообщения projects',
+    async (shim) => {
+      const many = Array.from({ length: 70 }, (_, at) => ({ id: `p${at}`, hostId: 'local', name: `Проект ${at}` }));
+      const short = await indexPage(shim, 'ready', {
+        tree: [task('sess-a', 'Отчёт')],
+        projects: many,
+        config: autoConfig({ fullAccess: true }),
+      });
+      short.indexTick();
+      const shortReports = short.sent.filter((message) => message.m === 'projects');
+      const shortItems = shortReports.at(-1).items;
+      check(shortItems.length === 64, `записей при 70 проектах: ${shortItems.length}`);
+      check(
+        shortItems[0].key === 'local::p0' && shortItems[63].key === 'local::p63',
+        `границы списка: ${shortItems[0].key} … ${shortItems.at(-1).key}`,
+      );
+
+      const long = await indexPage(shim, 'ready', {
+        tree: [task('sess-a', 'Отчёт')],
+        projects: Array.from({ length: 70 }, (_, at) => ({
+          id: 'k'.repeat(249),
+          hostId: `h${at}`,
+          name: 'Н'.repeat(128),
+        })),
+        config: autoConfig({ fullAccess: true }),
+      });
+      long.indexTick();
+      const longReports = long.sent.filter((message) => message.m === 'projects');
+      const message = longReports.at(-1);
+      const length = JSON.stringify(message).length;
+      check(length <= 4096, `длина сообщения projects: ${length}`);
+      check(message.items.length > 0, 'список проектов обрезан до пустого');
+      check(message.items.length < 64, `длинные записи не обрезаны: ${message.items.length}`);
+    },
+  ],
+  // Автоодобрение неоткрытых чатов (пункт 7.46): заглядывание в слой данных страницы без смены экрана.
+  [
+    'автоодобрение elsewhere: контекст найден',
+    async (shim) => {
+      const store = { 'zcode-v4-client-id:v1': 'client-1' };
+      const { env, ctx } = await elsewherePage(shim, { store });
+      env.reactPage().set(
+        [session('sess-a', 'Отчёт'), session('sess-b', 'Соседний', pending('permission', 'i-1', 'Bash'))],
+        'live',
+      );
+      env.reactPage().setTree(
+        [task('sess-a', 'Отчёт'), task('sess-b', 'Соседний', { permissions: 1 })],
+        AUTO_PROJECTS,
+      );
+      ctx.set(
+        'sess-b',
+        peekState('sess-b', [peekRecord('i-1', autoPayload({ modeSwitch: 'fullAccessOnly' }))]),
+      );
+      env.indexTick();
+      const sent = await waitFor(() => env.commands.length > 0, 1000);
+      check(sent, `команда не отправлена: ${JSON.stringify(env.sent)}`);
+      check(env.peeks.length === 1, `заглядываний: ${env.peeks.length}`);
+      check(env.peeks[0].sessionId === 'sess-b', `заглядывание в ${env.peeks[0].sessionId}`);
+      const released = await waitFor(() => env.peeks[0].released === true, 1000);
+      check(released, 'заглядывание не освобождено');
+      const command = env.commands[0];
+      check(command.type === 'resolveInteraction', `тип команды: ${command.type}`);
+      check(command.sessionId === 'sess-b', `сессия команды: ${command.sessionId}`);
+      check(
+        typeof command.commandId === 'string' && command.commandId.length > 0,
+        `commandId: ${command.commandId}`,
+      );
+      check(command.clientId === 'client-1', `clientId: ${command.clientId}`);
+      check(
+        command.payload && command.payload.interactionId === 'i-1',
+        `interactionId: ${JSON.stringify(command.payload)}`,
+      );
+      check(
+        command.payload && command.payload.answer && command.payload.answer.optionId === 'fullAccess',
+        `optionId: ${JSON.stringify(command.payload)}`,
+      );
+      const approved = env.sent.filter((message) => message.m === 'approved');
+      check(approved.length === 1, `сообщений approved: ${approved.length}`);
+      check(
+        approved[0].action === 'full_access' && approved[0].title === 'Соседний' && approved[0].project === 'Проект',
+        `approved: ${JSON.stringify(approved[0])}`,
+      );
+      const diags = autoDiags(env);
+      check(
+        diags.length === 1 && diags[0].kind === 'full_access' && diags[0].elsewhere === 1,
+        `diag: ${JSON.stringify(diags)}`,
+      );
+    },
+  ],
+  [
+    'автоодобрение elsewhere: контекст не найден',
+    async (shim) => {
+      // Контроль: с контекстом тот же запрос одобряется без переключения экрана.
+      const control = await elsewherePage(shim);
+      control.env.reactPage().set(
+        [session('sess-a', 'Отчёт'), session('sess-b', 'Соседний', pending('permission', 'i-1', 'Bash'))],
+        'live',
+      );
+      control.env.reactPage().setTree(
+        [task('sess-a', 'Отчёт'), task('sess-b', 'Соседний', { permissions: 1 })],
+        AUTO_PROJECTS,
+      );
+      control.ctx.set(
+        'sess-b',
+        peekState('sess-b', [peekRecord('i-1', autoPayload({ modeSwitch: 'fullAccessOnly' }))]),
+      );
+      control.env.indexTick();
+      const approved = await waitFor(() => control.env.commands.length > 0, 1000);
+      check(approved, 'контроль: команда с контекстом не отправлена');
+
+      const { env } = await elsewherePage(shim, { context: false });
+      env.reactPage().set(
+        [session('sess-a', 'Отчёт'), session('sess-b', 'Соседний', pending('permission', 'i-1', 'Bash'))],
+        'live',
+      );
+      env.reactPage().setTree(
+        [task('sess-a', 'Отчёт'), task('sess-b', 'Соседний', { permissions: 1 })],
+        AUTO_PROJECTS,
+      );
+      env.indexTick();
+      const notified = await waitFor(() => notifiesOf(env).some((note) => note.tag === 'sess-b:i-1'), 1500);
+      check(notified, `уведомление не оставлено: ${JSON.stringify(env.sent)}`);
+      check(env.peeks.length === 0, `заглядываний без контекста: ${env.peeks.length}`);
+      check(env.commands.length === 0, `команд без контекста: ${env.commands.length}`);
+    },
+  ],
+  [
+    'автоодобрение elsewhere: решение по payload',
+    async (shim) => {
+      const cases = [
+        {
+          note: 'полный доступ',
+          config: { fullAccess: true },
+          payload: autoPayload({ modeSwitch: 'fullAccessOnly' }),
+          option: 'fullAccess',
+        },
+        {
+          note: 'полный доступ без списка опций в снимке',
+          config: { fullAccess: true },
+          payload: { kind: 'permission', toolName: 'Bash', modeSwitch: 'fullAccessOnly' },
+          option: 'fullAccess',
+        },
+        {
+          note: 'рабочий процесс',
+          config: { workflow: true },
+          payload: autoPayload({ toolName: 'CreateWorkflow', fullAccess: false }),
+          option: 'allowOnce',
+        },
+        {
+          note: 'субагент',
+          config: { subagents: true },
+          payload: autoPayload({ toolName: 'Bash', origin: { kind: 'subagent' }, fullAccess: false }),
+          option: 'allowOnce',
+        },
+        {
+          note: 'полный доступ выключен',
+          config: { fullAccess: false },
+          payload: autoPayload({ modeSwitch: 'fullAccessOnly' }),
+          option: null,
+        },
+        {
+          note: 'обычный инструмент',
+          config: { fullAccess: true, workflow: true, subagents: true },
+          payload: autoPayload({ toolName: 'Bash', fullAccess: false }),
+          option: null,
+        },
+      ];
+      for (const item of cases) {
+        const { env, ctx } = await elsewherePage(shim, { config: autoConfig(item.config) });
+        env.reactPage().set(
+          [session('sess-a', 'Отчёт'), session('sess-b', 'Соседний', pending('permission', 'i-1', 'Bash'))],
+          'live',
+        );
+        env.reactPage().setTree(
+          [task('sess-a', 'Отчёт'), task('sess-b', 'Соседний', { permissions: 1 })],
+          AUTO_PROJECTS,
+        );
+        ctx.set('sess-b', peekState('sess-b', [peekRecord('i-1', item.payload)]));
+        env.indexTick();
+        if (item.option) {
+          const sent = await waitFor(() => env.commands.length > 0, 1000);
+          check(sent, `${item.note}: команда не отправлена`);
+          check(
+            env.commands[0].payload.answer.optionId === item.option,
+            `${item.note}: optionId ${JSON.stringify(env.commands[0].payload)}`,
+          );
+        } else {
+          await wait(80);
+          check(env.commands.length === 0, `${item.note}: команда отправлена ${JSON.stringify(env.commands)}`);
+        }
+      }
+    },
+  ],
+  [
+    'автоодобрение elsewhere: статусы ответа',
+    async (shim) => {
+      for (const status of ['accepted', 'duplicate', 'noop', 'rejected']) {
+        const { env, ctx } = await elsewherePage(shim, {
+          reply: { status, accepted: status === 'accepted' },
+        });
+        env.reactPage().set(
+          [session('sess-a', 'Отчёт'), session('sess-b', 'Соседний', pending('permission', 'i-1', 'Bash'))],
+          'live',
+        );
+        env.reactPage().setTree(
+          [task('sess-a', 'Отчёт'), task('sess-b', 'Соседний', { permissions: 1 })],
+          AUTO_PROJECTS,
+        );
+        ctx.set(
+          'sess-b',
+          peekState('sess-b', [peekRecord('i-1', autoPayload({ modeSwitch: 'fullAccessOnly' }))]),
+        );
+        env.indexTick();
+        const sent = await waitFor(() => env.commands.length > 0, 1000);
+        check(sent, `${status}: команда не отправлена`);
+        if (status === 'rejected') {
+          const notified = await tickUntil(env, () => notifiesOf(env).some((note) => note.tag === 'sess-b:i-1'));
+          check(notified, `${status}: уведомление не оставлено`);
+          check(
+            env.sent.filter((message) => message.m === 'approved').length === 0,
+            `${status}: сообщение approved отправлено`,
+          );
+        } else {
+          const approved = await waitFor(() => env.sent.some((message) => message.m === 'approved'), 1000);
+          check(approved, `${status}: сообщения approved нет`);
+          for (let step = 0; step < 3; step += 1) {
+            env.clock(100);
+            env.indexTick();
+          }
+          await wait(50);
+          check(
+            !notifiesOf(env).some((note) => note.tag === 'sess-b:i-1'),
+            `${status}: уведомление не снято`,
+          );
+        }
+      }
+    },
+  ],
+  [
+    'автоодобрение elsewhere: одна попытка на запрос',
+    async (shim) => {
+      const first = await elsewherePage(shim);
+      first.env.reactPage().set(
+        [session('sess-a', 'Отчёт'), session('sess-b', 'Соседний', pending('permission', 'i-1', 'Bash'))],
+        'live',
+      );
+      first.env.reactPage().setTree(
+        [task('sess-a', 'Отчёт'), task('sess-b', 'Соседний', { permissions: 1 })],
+        AUTO_PROJECTS,
+      );
+      first.ctx.set(
+        'sess-b',
+        peekState('sess-b', [peekRecord('i-1', autoPayload({ modeSwitch: 'fullAccessOnly' }))]),
+      );
+      first.env.indexTick();
+      const sent = await waitFor(() => first.env.commands.length > 0, 1000);
+      check(sent, 'первая страница: команда не отправлена');
+      for (let step = 0; step < 4; step += 1) {
+        first.env.clock(200);
+        first.env.indexTick();
+      }
+      await wait(50);
+      check(first.env.commands.length === 1, `повторных команд: ${first.env.commands.length - 1}`);
+      check(
+        typeof first.env.store['zcodeAgent:autoApproved:v1'] === 'string',
+        `память запросов не записана: ${Object.keys(first.env.store)}`,
+      );
+
+      const second = await elsewherePage(shim, { store: first.env.store });
+      second.env.reactPage().set(
+        [session('sess-a', 'Отчёт'), session('sess-b', 'Соседний', pending('permission', 'i-1', 'Bash'))],
+        'live',
+      );
+      second.env.reactPage().setTree(
+        [task('sess-a', 'Отчёт'), task('sess-b', 'Соседний', { permissions: 1 })],
+        AUTO_PROJECTS,
+      );
+      second.ctx.set(
+        'sess-b',
+        peekState('sess-b', [peekRecord('i-1', autoPayload({ modeSwitch: 'fullAccessOnly' }))]),
+      );
+      second.env.indexTick();
+      await wait(120);
+      check(
+        second.env.commands.length === 0,
+        `после перезагрузки запрос одобрен снова: ${JSON.stringify(second.env.commands)}`,
+      );
+    },
+  ],
+  [
+    'автоодобрение elsewhere: уведомление снято',
+    async (shim) => {
+      const { env, ctx } = await elsewherePage(shim);
+      env.reactPage().set(
+        [session('sess-a', 'Отчёт'), session('sess-b', 'Соседний', pending('permission', 'i-1', 'Bash'))],
+        'live',
+      );
+      env.reactPage().setTree(
+        [task('sess-a', 'Отчёт'), task('sess-b', 'Соседний', { permissions: 1 })],
+        AUTO_PROJECTS,
+      );
+      ctx.set(
+        'sess-b',
+        peekState('sess-b', [peekRecord('i-1', autoPayload({ modeSwitch: 'fullAccessOnly' }))]),
+      );
+      env.indexTick();
+      const approved = await waitFor(() => env.sent.some((message) => message.m === 'approved'), 1000);
+      check(approved, 'одобрение не отправлено');
+      for (let step = 0; step < 4; step += 1) {
+        env.clock(200);
+        env.indexTick();
+      }
+      await wait(50);
+      check(
+        !notifiesOf(env).some((note) => note.tag === 'sess-b:i-1'),
+        `уведомление одобренного запроса показано: ${JSON.stringify(notifiesOf(env))}`,
+      );
+    },
+  ],
+  [
+    'автоодобрение elsewhere: уведомление оставлено',
+    async (shim) => {
+      const { env, ctx } = await elsewherePage(shim, { reply: { status: 'rejected', accepted: false } });
+      env.reactPage().set(
+        [session('sess-a', 'Отчёт'), session('sess-b', 'Соседний', pending('permission', 'i-1', 'Bash'))],
+        'live',
+      );
+      env.reactPage().setTree(
+        [task('sess-a', 'Отчёт'), task('sess-b', 'Соседний', { permissions: 1 })],
+        AUTO_PROJECTS,
+      );
+      ctx.set(
+        'sess-b',
+        peekState('sess-b', [peekRecord('i-1', autoPayload({ modeSwitch: 'fullAccessOnly' }))]),
+      );
+      env.indexTick();
+      const sent = await waitFor(() => env.commands.length > 0, 1000);
+      check(sent, 'команда не отправлена');
+      const notified = await tickUntil(env, () => notifiesOf(env).some((note) => note.tag === 'sess-b:i-1'));
+      check(notified, `уведомление не оставлено: ${JSON.stringify(env.sent)}`);
+      check(
+        env.sent.filter((message) => message.m === 'approved').length === 0,
+        'отказ команды дал сообщение approved',
+      );
+    },
+  ],
+  [
+    'автоодобрение elsewhere: кандидаты из индекса',
+    async (shim) => {
+      const { env, ctx } = await elsewherePage(shim);
+      env.reactPage().set(
+        [session('sess-a', 'Отчёт'), session('sess-b', 'Соседний', pending('permission', 'i-1', 'Bash'))],
+        'live',
+      );
+      // В дереве у задачи нет ожиданий: кандидат известен только индексу.
+      env.reactPage().setTree([task('sess-a', 'Отчёт'), task('sess-b', 'Соседний')], AUTO_PROJECTS);
+      ctx.set(
+        'sess-b',
+        peekState('sess-b', [peekRecord('i-1', autoPayload({ toolName: 'CreateWorkflow', fullAccess: false }))]),
+      );
+      env.indexTick();
+      const sent = await waitFor(() => env.commands.length > 0, 1000);
+      check(sent, `кандидат индекса не одобрен: ${JSON.stringify(env.sent)}`);
+      check(env.commands[0].sessionId === 'sess-b', `сессия: ${env.commands[0].sessionId}`);
+      check(
+        env.commands[0].payload.answer.optionId === 'allowOnce',
+        `optionId: ${JSON.stringify(env.commands[0].payload)}`,
+      );
+    },
+  ],
+  [
+    'автоодобрение elsewhere: кандидаты из дерева',
+    async (shim) => {
+      const { env, ctx } = await elsewherePage(shim);
+      env.reactPage().set([session('sess-a', 'Отчёт')], 'live');
+      env.reactPage().setTree(
+        [task('sess-a', 'Отчёт'), task('sess-t', 'Дерево', { permissions: 1 })],
+        AUTO_PROJECTS,
+      );
+      ctx.set(
+        'sess-t',
+        peekState('sess-t', [
+          peekRecord('tree-i-1', autoPayload({ toolName: 'CreateWorkflow', fullAccess: false })),
+        ]),
+      );
+      env.indexTick();
+      const sent = await waitFor(() => env.commands.length > 0, 1000);
+      check(sent, `кандидат дерева не одобрен: ${JSON.stringify(env.sent)}`);
+      check(env.commands[0].sessionId === 'sess-t', `сессия: ${env.commands[0].sessionId}`);
+      check(
+        env.commands[0].payload.interactionId === 'tree-i-1',
+        `interactionId: ${JSON.stringify(env.commands[0].payload)}`,
+      );
+      const approvedReady = await waitFor(() => env.sent.some((message) => message.m === 'approved'), 1000);
+      check(approvedReady, 'сообщение approved не отправлено');
+      const approved = env.sent.filter((message) => message.m === 'approved');
+      check(approved.length === 1, `сообщений approved: ${approved.length}`);
+      check(
+        approved[0].action === 'workflow' && approved[0].title === 'Дерево' && approved[0].project === 'Проект',
+        `approved: ${JSON.stringify(approved[0])}`,
+      );
+      for (let step = 0; step < 3; step += 1) {
+        env.clock(100);
+        env.indexTick();
+      }
+      await wait(50);
+      check(
+        !notifiesOf(env).some((note) => note.sid === 'sess-t'),
+        `уведомление одобренного деревом запроса показано: ${JSON.stringify(notifiesOf(env))}`,
+      );
+    },
+  ],
+  [
+    'автоодобрение elsewhere: задачи без проекта',
+    async (shim) => {
+      const { env, ctx } = await elsewherePage(shim, {
+        config: autoConfig({ fullAccess: true, confirm: true, projects: [''] }),
+      });
+      env.reactPage().set(
+        [session('sess-a', 'Отчёт'), session('sess-b', 'Соседний', pending('permission', 'i-1', 'Bash'))],
+        'live',
+      );
+      env.reactPage().setTree(
+        [
+          task('sess-a', 'Заметка', { project: null }),
+          task('sess-b', 'Соседний', { project: null, permissions: 1 }),
+        ],
+        AUTO_PROJECTS,
+      );
+      ctx.set(
+        'sess-b',
+        peekState('sess-b', [peekRecord('i-1', autoPayload({ modeSwitch: 'fullAccessOnly' }))]),
+      );
+      env.indexTick();
+      const sent = await waitFor(() => env.commands.length > 0, 1000);
+      check(sent, `задача без проекта не одобрена: ${JSON.stringify(env.sent)}`);
+      const approvedReady = await waitFor(
+        () => env.sent.some((message) => message.m === 'approved'),
+        1000,
+      );
+      check(approvedReady, `сообщение approved не отправлено: ${JSON.stringify(env.sent)}`);
+      const approved = env.sent.filter((message) => message.m === 'approved');
+      check(approved.length === 1, `сообщений approved: ${approved.length}`);
+      check(
+        approved[0].project === '',
+        `проект задачи без проекта: ${JSON.stringify(approved[0])}`,
+      );
+    },
+  ],
+  [
+    'автоодобрение elsewhere: очередь по одному',
+    async (shim) => {
+      const { env, ctx } = await elsewherePage(shim);
+      env.reactPage().set(
+        [
+          session('sess-a', 'Отчёт'),
+          session('sess-b', 'Соседний', pending('permission', 'i-b', 'Bash')),
+          session('sess-c', 'Третий', pending('permission', 'i-c', 'Bash')),
+        ],
+        'live',
+      );
+      env.reactPage().setTree(
+        [
+          task('sess-a', 'Отчёт'),
+          task('sess-b', 'Соседний', { permissions: 1 }),
+          task('sess-c', 'Третий', { permissions: 1 }),
+        ],
+        AUTO_PROJECTS,
+      );
+      // Первое заглядывание ждёт снимка: второе не начинается, пока первое не освобождено.
+      ctx.set('sess-b', { status: 'connecting', snapshot: null });
+      ctx.set(
+        'sess-c',
+        peekState('sess-c', [peekRecord('i-c', autoPayload({ toolName: 'CreateWorkflow', fullAccess: false }))]),
+      );
+      env.indexTick();
+      const first = await waitFor(() => env.peeks.length > 0, 1000);
+      check(first, 'первое заглядывание не начато');
+      await wait(50);
+      check(env.peeks.length === 1, `заглядываний одновременно: ${env.peeks.length}`);
+      check(env.peeks[0].sessionId === 'sess-b', `первый чат: ${env.peeks[0].sessionId}`);
+      check(env.maxPeeks === 1, `одновременных заглядываний: ${env.maxPeeks}`);
+      ctx.set(
+        'sess-b',
+        peekState('sess-b', [peekRecord('i-b', autoPayload({ toolName: 'CreateWorkflow', fullAccess: false }))]),
+      );
+      const both = await tickUntil(env, () => env.commands.length >= 2, { steps: 8 });
+      check(both, `обработаны не оба кандидата: команд ${env.commands.length}`);
+      check(
+        env.peeks.map((peek) => peek.sessionId).join(',') === 'sess-b,sess-c',
+        `порядок заглядываний: ${env.peeks.map((peek) => peek.sessionId).join(',')}`,
+      );
+      check(
+        env.commands.map((command) => command.sessionId).join(',') === 'sess-b,sess-c',
+        `порядок команд: ${env.commands.map((command) => command.sessionId).join(',')}`,
+      );
+      check(env.maxPeeks === 1, `заглядывания шли параллельно: ${env.maxPeeks}`);
+    },
+  ],
+  [
+    'автоодобрение elsewhere: заглядывание таймаут',
+    async (shim) => {
+      const { env, ctx } = await elsewherePage(shim);
+      env.reactPage().set(
+        [session('sess-a', 'Отчёт'), session('sess-b', 'Соседний', pending('permission', 'i-1', 'Bash'))],
+        'live',
+      );
+      env.reactPage().setTree(
+        [task('sess-a', 'Отчёт'), task('sess-b', 'Соседний', { permissions: 1 })],
+        AUTO_PROJECTS,
+      );
+      ctx.set('sess-b', { status: 'connecting', snapshot: null });
+      env.indexTick();
+      const peeked = await waitFor(() => env.peeks.length === 1, 1000);
+      check(peeked, 'заглядывание не начато');
+      const released = await waitFor(() => env.peeks[0].released === true, 6500);
+      check(released, 'заглядывание не освобождено по таймауту');
+      check(env.commands.length === 0, `команда после таймаута: ${JSON.stringify(env.commands)}`);
+    },
+  ],
+  [
+    'автоодобрение elsewhere: чужая сессия в снимке',
+    async (shim) => {
+      const { env, ctx } = await elsewherePage(shim);
+      env.reactPage().set(
+        [session('sess-a', 'Отчёт'), session('sess-b', 'Соседний', pending('permission', 'i-1', 'Bash'))],
+        'live',
+      );
+      env.reactPage().setTree(
+        [task('sess-a', 'Отчёт'), task('sess-b', 'Соседний', { permissions: 1 })],
+        AUTO_PROJECTS,
+      );
+      ctx.set(
+        'sess-b',
+        peekState('sess-other', [peekRecord('i-other', autoPayload({ modeSwitch: 'fullAccessOnly' }))]),
+      );
+      env.indexTick();
+      const peeked = await waitFor(() => env.peeks.length === 1, 1000);
+      check(peeked, 'заглядывание не начато');
+      const released = await waitFor(() => env.peeks[0].released === true, 6500);
+      check(released, 'заглядывание в чужую сессию не освобождено');
+      check(env.commands.length === 0, `команда по чужому снимку: ${JSON.stringify(env.commands)}`);
+    },
+  ],
+  [
+    'автоодобрение elsewhere: не больше двух заглядываний в минуту',
+    async (shim) => {
+      // Отказ команды не помечает запрос обработанным: кандидат возвращается с новым interactionId, но
+      // заглядываний на сессию не больше двух в минуту.
+      const { env, ctx } = await elsewherePage(shim, { reply: { status: 'rejected', accepted: false } });
+      for (let attempt = 1; attempt <= 4; attempt += 1) {
+        env.reactPage().set(
+          [
+            session('sess-a', 'Отчёт'),
+            session('sess-b', 'Соседний', pending('permission', `i-${attempt}`, 'Bash')),
+          ],
+          'live',
+        );
+        env.reactPage().setTree(
+          [task('sess-a', 'Отчёт'), task('sess-b', 'Соседний', { permissions: 1 })],
+          AUTO_PROJECTS,
+        );
+        ctx.set(
+          'sess-b',
+          peekState('sess-b', [
+            peekRecord(`i-${attempt}`, autoPayload({ modeSwitch: 'fullAccessOnly' })),
+          ]),
+        );
+        env.indexTick();
+        await wait(60);
+        env.clock(100);
+      }
+      check(env.peeks.length === 2, `заглядываний за минуту: ${env.peeks.length}`);
+      check(env.commands.length === 2, `команд за минуту: ${env.commands.length}`);
+    },
+  ],
+  [
+    'автоодобрение elsewhere: контекст исчез по дороге',
+    async (shim) => {
+      const { env, ctx } = await elsewherePage(shim);
+      env.reactPage().set(
+        [session('sess-a', 'Отчёт'), session('sess-b', 'Соседний', pending('permission', 'i-1', 'Bash'))],
+        'live',
+      );
+      env.reactPage().setTree(
+        [task('sess-a', 'Отчёт'), task('sess-b', 'Соседний', { permissions: 1 })],
+        AUTO_PROJECTS,
+      );
+      ctx.set('sess-b', { status: 'connecting', snapshot: null });
+      env.indexTick();
+      const peeked = await waitFor(() => env.peeks.length === 1, 1000);
+      check(peeked, 'заглядывание не начато');
+      env.pane(null);
+      env.indexTick();
+      await wait(80);
+      check(env.commands.length === 0, `команда после потери контекста: ${JSON.stringify(env.commands)}`);
+      check(env.peeks[0].released === true, 'заглядывание не освобождено при потере контекста');
+    },
+  ],
+  // Проект открытого чата неизвестен (черновик или задачи нет в дереве): заглядывание в слой не тратится,
+  // запрос сразу уходит пути с заставкой.
+  [
+    'автоодобрение заставка: неизвестный проект открытого чата без заглядывания',
+    async (shim) => {
+      for (const mode of ['draft', 'chat']) {
+        const { env, ctx } = await elsewherePage(shim, {
+          config: approvalConfig({ fullAccess: false, confirm: false, workflow: true }),
+        });
+        env.pane(mode === 'draft' ? 'draft' : 'sess-a');
+        ctx.attach();
+        env.reactPage().set(
+          [session('sess-b', 'Соседний', pending('permission', 'i-1', 'CreateWorkflow'))],
+          'live',
+        );
+        env.reactPage().setTree(
+          [task('sess-b', 'Соседний', { permissions: 1 })],
+          AUTO_PROJECTS,
+        );
+        ctx.set('sess-b', { status: 'connecting', snapshot: null });
+        env.indexTick();
+        await waitApprovingOn(env);
+        check(env.peeks.length === 0, `${mode}: заглядываний в слой: ${env.peeks.length}`);
+      }
+    },
+  ],
+  // Автоодобрение с заставкой (пункт 7.47): список, возврат на прежний экран и предохранители.
+  [
+    'автоодобрение заставка: успех и возврат к списку',
+    async (shim) => {
+      const env = await approvalListPage(shim, {
+        config: approvalConfig({ fullAccess: false, confirm: false, workflow: true }),
+      });
+      armListTarget(env, { toolName: 'CreateWorkflow' });
+      const started = await waitApprovingOn(env);
+      check(
+        started[0].title === 'Соседний' && started[0].project === 'Проект',
+        `первое сообщение заставки: ${JSON.stringify(started[0])}`,
+      );
+
+      // Запрос открывает чат через список: строка, затем страница с панелью цели.
+      env.openStep();
+      check(
+        env.clicked.some((row) => row.title === 'Соседний'),
+        `строка цели не нажата: ${env.clicks}`,
+      );
+      const [home] = env.showPage('chat', ['.lucide-arrow-left']);
+      env.pane('sess-b');
+      const card = env.permissionCard({ requestId: 'i-1', kind: 'CreateWorkflow', fullAccess: false });
+      env.mutate();
+      await settleApproving(env);
+
+      const options = env.responses.map((response) => response.optionId);
+      check(JSON.stringify(options) === '["allowOnce"]', `ответы: ${JSON.stringify(options)}`);
+      check(card.optionClicks === 1, `нажатий «Разрешить»: ${card.optionClicks}`);
+      const messages = approvingOf(env);
+      check(
+        messages.some((message) => message.on === 1 && message.action === 'workflow'),
+        `действие заставки не уточнено: ${JSON.stringify(messages)}`,
+      );
+      const switched = await waitFor(() => home.clicks === 1, 1000);
+      check(switched, `возврат к списку не нажал «домой»: ${home.clicks}`);
+
+      env.showPage('home');
+      env.pane(null);
+      env.mutate();
+      await settleApproving(env);
+      const last = approvingOf(env).at(-1);
+      check(last && last.on === 0, `заставка не снята: ${JSON.stringify(approvingOf(env))}`);
+      check(env.diags().includes('back_home'), `возврат без back_home: ${env.diags()}`);
+      const diags = autoDiags(env);
+      check(
+        diags.filter((message) => message.kind === 'workflow').length === 1 &&
+          diags.some((message) => message.kind === 'workflow' && message.elsewhere === 1),
+        `diag автоодобрения: ${JSON.stringify(diags)}`,
+      );
+      const switches = switchDiags(env);
+      check(
+        switches.length === 2 && switches[0].on === 1 && switches[1].on === 0,
+        `diag заставки: ${JSON.stringify(switches)}`,
+      );
+    },
+  ],
+  [
+    'автоодобрение заставка: чат не открылся',
+    async (shim) => {
+      const env = await approvalListPage(shim);
+      armListTarget(env);
+      await waitApprovingOn(env);
+      const during = notifiesOf(env).length;
+      check(during === 0, `уведомление цели показано во время заставки: ${JSON.stringify(notifiesOf(env))}`);
+
+      // Запрос открыт в ручном ожидании строки: страница не меняется — за 10 секунд чат не открылся.
+      env.clock(10_001);
+      env.indexTick();
+      await wait(80);
+      const last = approvingOf(env).at(-1);
+      check(last && last.on === 0, `заставка не снята по таймауту чата: ${JSON.stringify(approvingOf(env))}`);
+      check(env.clicked.length === 0, `строка нажата после таймаута: ${env.clicks}`);
+
+      env.clock(1_000);
+      env.indexTick();
+      const notified = await waitFor(() => notifiesOf(env).length > during, 1000);
+      check(notified, `уведомление не оставлено после неудачи: ${JSON.stringify(env.sent)}`);
+    },
+  ],
+  [
+    'автоодобрение заставка: один повтор после неудачи',
+    async (shim) => {
+      const env = await approvalListPage(shim);
+      armListTarget(env);
+      await waitApprovingOn(env);
+
+      // Первая неудача: чат не открылся за 10 секунд.
+      env.clock(10_001);
+      env.indexTick();
+      await wait(80);
+      check(
+        approvingOf(env).at(-1)?.on === 0,
+        `заставка не снята после первой неудачи: ${JSON.stringify(approvingOf(env))}`,
+      );
+
+      // Один повтор разрешён: заставка показывается второй раз.
+      env.indexTick();
+      await wait(80);
+      const starts = () => approvingOf(env).filter((message) => message.on === 1).length;
+      check(starts() === 2, `повтор заставки не запущен: ${starts()}`);
+
+      // Вторая неудача повторов не оставляет.
+      env.clock(10_001);
+      env.indexTick();
+      await wait(80);
+      check(
+        approvingOf(env).at(-1)?.on === 0,
+        `заставка не снята после второй неудачи: ${JSON.stringify(approvingOf(env))}`,
+      );
+      env.indexTick();
+      await wait(80);
+      check(starts() === 2, `третья попытка заставки: ${starts()}`);
+    },
+  ],
+  [
+    'автоодобрение заставка: карточка не появилась',
+    async (shim) => {
+      const { env } = await approvalChatPage(shim, {
+        config: approvalConfig({ fullAccess: false, confirm: false, workflow: true }),
+      });
+      armChatTarget(env, { toolName: 'CreateWorkflow' });
+      await waitApprovingOn(env);
+      const opened = await waitFor(() => paneOf(env) === 'sess-b', 1000);
+      check(opened, `чат цели не открыт: панель ${paneOf(env)}`);
+
+      env.clock(15_001);
+      env.indexTick();
+      await wait(80);
+      const last = approvingOf(env).at(-1);
+      check(last && last.on === 0, `заставка не снята по общему сроку: ${JSON.stringify(approvingOf(env))}`);
+      check(env.responses.length === 0, `ответ без карточки: ${JSON.stringify(env.responses)}`);
+
+      env.clock(1_000);
+      env.indexTick();
+      // Чат цели открыт, поэтому синтетическое уведомление индекса молчит: «как раньше» здесь — уведомление
+      // самой страницы, и после снятия заставки оно больше не подавляется.
+      const before = notifiesOf(env).length;
+      new env.window.Notification('Требуется ваше подтверждение', {
+        body: 'Задача: Соседний',
+        tag: 'sess-b:i-1',
+      });
+      const notified = await waitFor(() => notifiesOf(env).length > before, 1000);
+      check(notified, `уведомление страницы подавлено после таймаута: ${JSON.stringify(env.sent)}`);
+    },
+  ],
+  [
+    'автоодобрение заставка: окно подтверждения остаётся пользователю',
+    async (shim) => {
+      const env = await approvalListPage(shim, {
+        config: approvalConfig({ fullAccess: true, confirm: false }),
+      });
+      armListTarget(env);
+      await waitApprovingOn(env);
+      env.openStep();
+      const [home] = env.showPage('chat', ['.lucide-arrow-left']);
+      env.pane('sess-b');
+      const card = env.permissionCard({ requestId: 'i-1', kind: 'Bash', modeSwitch: 'fullAccessOnly' });
+      env.mutate();
+      await settleApproving(env);
+
+      check(card.allowClicks === 1, `полный доступ не выбран: ${card.allowClicks}`);
+      check(env.card === card && card.dialog && card.dialog.open, 'окно подтверждения не осталось на экране');
+      check(env.responses.length === 0, `запрос подтверждён без переключателя: ${JSON.stringify(env.responses)}`);
+      check(paneOf(env) === 'sess-b', `шим ушёл из чата: панель ${paneOf(env)}`);
+      check(home.clicks === 0 && !env.diags().includes('back_home'), 'шим вернулся к прежнему экрану');
+      check(autoDiags(env).length === 0, `diag одобрения без ответа: ${JSON.stringify(autoDiags(env))}`);
+      const last = approvingOf(env).at(-1);
+      check(last && last.on === 0, `заставка не снята: ${JSON.stringify(approvingOf(env))}`);
+    },
+  ],
+  [
+    'автоодобрение заставка: выбор режима не считается одобрением',
+    async (shim) => {
+      const env = await approvalListPage(shim, {
+        config: approvalConfig({ fullAccess: true, confirm: true }),
+      });
+      armListTarget(env);
+      await waitApprovingOn(env);
+      env.openStep();
+      env.showPage('chat', ['.lucide-arrow-left']);
+      env.pane('sess-b');
+      const card = env.permissionCard({
+        requestId: 'i-1',
+        kind: 'Bash',
+        modeSwitch: 'choose',
+        picker: true,
+        mode: 'guarded',
+      });
+      env.mutate();
+      // Один шаг: шим только выбрал режим стрелкой, опция полного доступа ещё не нажата.
+      env.clock(100);
+      env.indexTick();
+      await wait(40);
+      check(card.pickerMode === 'yolo', `режим не выбран: ${card.pickerMode}`);
+      check(card.allowClicks === 0, `опция полного доступа нажата раньше времени: ${card.allowClicks}`);
+
+      card.close();
+      env.clock(100);
+      env.indexTick();
+      await wait(40);
+      check(
+        approvingOf(env).at(-1)?.on === 1,
+        `заставка снята как успешная без ответа: ${JSON.stringify(approvingOf(env))}`,
+      );
+      check(autoDiags(env).length === 0, `diag одобрения без ответа: ${JSON.stringify(autoDiags(env))}`);
+
+      env.clock(15_001);
+      env.indexTick();
+      await wait(80);
+      check(approvingOf(env).at(-1)?.on === 0, 'заставка не снята по общему сроку');
+      check(autoDiags(env).length === 0, `diag после неудачи: ${JSON.stringify(autoDiags(env))}`);
+    },
+  ],
+  [
+    'автоодобрение заставка: возврат в чат',
+    async (shim) => {
+      const { env } = await approvalChatPage(shim, {
+        config: approvalConfig({ fullAccess: false, confirm: false, workflow: true }),
+      });
+      armChatTarget(env, { toolName: 'CreateWorkflow' });
+      await waitApprovingOn(env);
+      const opened = await waitFor(() => paneOf(env) === 'sess-b', 1000);
+      check(opened, `чат цели не открыт: панель ${paneOf(env)}`);
+
+      env.permissionCard({ requestId: 'i-1', kind: 'CreateWorkflow', fullAccess: false });
+      env.mutate();
+      await settleApproving(env);
+      const returned = await waitFor(() => paneOf(env) === 'sess-a', 1200);
+      check(returned, `шим не вернулся в прежний чат: панель ${paneOf(env)}`);
+      await settleApproving(env);
+
+      const options = env.responses.map((response) => response.optionId);
+      check(JSON.stringify(options) === '["allowOnce"]', `ответы: ${JSON.stringify(options)}`);
+      check(!env.diags().includes('back_home'), `возврат в чат пошёл через список: ${env.diags()}`);
+      const last = approvingOf(env).at(-1);
+      check(last && last.on === 0, `заставка не снята после возврата: ${JSON.stringify(approvingOf(env))}`);
+    },
+  ],
+  [
+    'автоодобрение заставка: возврат в черновик',
+    async (shim) => {
+      const { env, fibers } = await approvalChatPage(shim, {
+        pane: 'draft',
+        openTask: false,
+        newTask: 'ok',
+        config: approvalConfig({ fullAccess: false, confirm: false, workflow: true }),
+      });
+      armChatTarget(env, { openTask: false, toolName: 'CreateWorkflow' });
+      await waitApprovingOn(env);
+      const opened = await waitFor(() => paneOf(env) === 'sess-b', 1000);
+      check(opened, `чат цели не открыт: панель ${paneOf(env)}`);
+
+      env.permissionCard({ requestId: 'i-1', kind: 'CreateWorkflow', fullAccess: false });
+      env.mutate();
+      await settleApproving(env);
+      const returned = await waitFor(() => paneOf(env) === 'draft', 1200);
+      check(returned, `шим не вернулся в черновик: панель ${paneOf(env)}`);
+      await settleApproving(env);
+
+      check(fibers.created.length === 1, `обращений onCreateTask: ${fibers.created.length}`);
+      check(!env.diags().includes('back_home'), `возврат в черновик пошёл через список: ${env.diags()}`);
+      const last = approvingOf(env).at(-1);
+      check(last && last.on === 0, `заставка не снята после возврата: ${JSON.stringify(approvingOf(env))}`);
+    },
+  ],
+  [
+    'автоодобрение заставка: выключение переключателя прерывает',
+    async (shim) => {
+      const env = await approvalListPage(shim);
+      armListTarget(env);
+      await waitApprovingOn(env);
+
+      env.window.ZcodeShim.configure({
+        autoApprove: {
+          fullAccess: false,
+          confirm: false,
+          workflow: false,
+          subagents: false,
+          projects: [],
+        },
+      });
+      env.indexTick();
+      await wait(80);
+      const last = approvingOf(env).at(-1);
+      check(last && last.on === 0, `заставка не снята при выключении: ${JSON.stringify(approvingOf(env))}`);
+      env.openStep();
+      check(env.clicked.length === 0, `прерванная последовательность нажала строку: ${env.clicks}`);
+    },
+  ],
+  [
+    'автоодобрение заставка: уведомление цели подавлено',
+    async (shim) => {
+      const env = await approvalListPage(shim, {
+        config: approvalConfig({ fullAccess: false, confirm: false, workflow: true }),
+      });
+      armListTarget(env, { toolName: 'CreateWorkflow' });
+      await waitApprovingOn(env);
+      const before = notifiesOf(env).length;
+      check(before === 0, `уведомление цели показано до проверки: ${JSON.stringify(notifiesOf(env))}`);
+
+      new env.window.Notification('Требуется ваше подтверждение', {
+        body: 'Задача: Соседний',
+        tag: 'sess-b:i-1',
+      });
+      check(
+        notifiesOf(env).length === before,
+        `уведомление цели не подавлено заставкой: ${JSON.stringify(notifiesOf(env))}`,
+      );
+    },
+  ],
+  // Задача без проекта («Задачи») в пути с заставкой: проект берётся из дерева, пустая строка — в сообщении.
+  [
+    'автоодобрение заставка: задачи без проекта',
+    async (shim) => {
+      const env = await approvalListPage(shim, {
+        config: approvalConfig({ fullAccess: false, confirm: false, workflow: true, projects: [''] }),
+      });
+      env.reactPage().set(
+        [session('sess-b', 'Соседний', pending('permission', 'i-1', 'CreateWorkflow'))],
+        'live',
+      );
+      env.reactPage().setTree(
+        [task('sess-b', 'Соседний', { project: null, permissions: 1 })],
+        AUTO_PROJECTS,
+      );
+      env.indexTick();
+      const started = await waitApprovingOn(env);
+      check(started[0].project === '', `проект заставки: ${JSON.stringify(started[0])}`);
+
+      env.openStep();
+      env.showPage('chat', ['.lucide-arrow-left']);
+      env.pane('sess-b');
+      const card = env.permissionCard({ requestId: 'i-1', kind: 'CreateWorkflow', fullAccess: false });
+      env.mutate();
+      await settleApproving(env);
+      check(card.optionClicks === 1, `нажатий «Разрешить»: ${card.optionClicks}`);
+      const diags = autoDiags(env);
+      check(
+        diags.length === 1 && diags[0].kind === 'workflow' && diags[0].elsewhere === 1,
+        `diag: ${JSON.stringify(diags)}`,
+      );
+      check(approvingOf(env).at(-1)?.on === 0, `заставка не снята: ${JSON.stringify(approvingOf(env))}`);
+    },
+  ],
+  // Чат проекта вне списка не открывается путём с заставкой.
+  [
+    'автоодобрение заставка: проект вне списка',
+    async (shim) => {
+      const setup = async (config) => {
+        const env = await approvalListPage(shim, { config });
+        env.reactPage().set(
+          [session('sess-b', 'Соседний', pending('permission', 'i-1', 'Bash'))],
+          'live',
+        );
+        env.reactPage().setTree(
+          [task('sess-b', 'Соседний', { project: 'site', permissions: 1 })],
+          [PROJECT, { id: 'site', hostId: 'local', name: 'Сайт' }],
+        );
+        return env;
+      };
+      const outside = await setup(approvalConfig({ fullAccess: true, confirm: true }));
+      outside.indexTick();
+      await wait(120);
+      check(approvingOf(outside).length === 0, `заставка для чужого проекта: ${JSON.stringify(approvingOf(outside))}`);
+      check(outside.clicked.length === 0, `чат чужого проекта открыт: ${outside.clicks}`);
+
+      const inside = await setup(
+        approvalConfig({ fullAccess: true, confirm: true, projects: ['local::site'] }),
+      );
+      inside.indexTick();
+      await waitApprovingOn(inside);
+    },
+  ],
+  // Минимальный open({draft:1}) для возврата заставки (R-031, сценарии 7–11 и 14).
+  [
+    'автоодобрение: черновик запрос на странице чата',
+    async (shim) => {
+      const env = makeEnv(shim, 'ready', { manualOpen: true, manualDirect: true });
+      const tasks = [task('sess-a', 'Отчёт')];
+      env.reactPage().set([session('sess-a', 'Отчёт')], 'live');
+      env.reactPage().setTree(tasks, AUTO_PROJECTS);
+      env.showPage('chat', ['.lucide-arrow-left']);
+      env.pane('sess-a');
+      const fibers = fiberShell(env, {
+        tasks,
+        projects: AUTO_PROJECTS,
+        workspace: { path: '/ws/proj-main', identity: '' },
+      });
+      env.draft('текст черновика');
+      const draftWrites = env.storeWrites.filter((key) => key === DRAFT_PROJECT_KEY).length;
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false });
+      await waitStrings(env);
+      await wait(200);
+
+      env.window.ZcodeShim.open({ draft: 1 });
+      env.directStep();
+      env.mutate();
+      await wait(220);
+
+      check(paneOf(env) === 'draft', `панель не стала черновиком: ${paneOf(env)}`);
+      check(fibers.created.length === 1, `обращений onCreateTask: ${fibers.created.length}`);
+      check(env.diags().includes('open_direct'), `нет прямого пути: ${env.diags()}`);
+      check(
+        !env.diags().includes('back_home') && !env.diags().includes('open_found'),
+        `прямой путь ушёл через список: ${env.diags()}`,
+      );
+      const last = chatsOf(env).at(-1);
+      check(last && last.open === 1 && last.id === null, `сообщение страницы: ${JSON.stringify(last)}`);
+      const stored = JSON.parse(env.store[DRAFT_PROJECT_KEY] || 'null');
+      check(
+        stored && stored.scopes && stored.scopes.__draft__ && stored.scopes.__draft__.text === 'текст черновика',
+        `текст черновика потерян: ${env.store[DRAFT_PROJECT_KEY]}`,
+      );
+      // Проверка не вакуумная: шим не должен писать в ключ черновика вендора. Если он начнёт это делать,
+      // счётчик записей изменится, даже когда итоговый текст случайно совпадёт.
+      check(
+        env.storeWrites.filter((key) => key === DRAFT_PROJECT_KEY).length === draftWrites,
+        `шим писал в хранилище черновика: ${env.storeWrites.filter((key) => key === DRAFT_PROJECT_KEY).length - draftWrites}`,
+      );
+    },
+  ],
+  [
+    'автоодобрение: черновик запрос при тихом отказе ведёт через список',
+    async (shim) => {
+      const { env, fibers, home } = await approvalChatPage(shim, { newTask: 'quiet' });
+      env.window.ZcodeShim.open({ draft: 1 });
+      // Окно слежения черновика — 30 шагов по 300 мс: тихий отказ вендора ведёт запасным путём.
+      for (let step = 0; step < 30; step += 1) env.directStep();
+
+      env.openStep();
+      check(home.clicks === 1, `запасный путь не нажал «домой»: ${home.clicks}`);
+      env.showPage('home');
+      const button = env.taskNewButton();
+      env.openStep();
+      await wait(220);
+
+      check(fibers.created.length === 1, `обращений onCreateTask: ${fibers.created.length}`);
+      check(button.clicks === 1, `кнопка «Новый чат» не нажата: ${button.clicks}`);
+      check(paneOf(env) === 'draft', `панель не стала черновиком: ${paneOf(env)}`);
+      check(env.diags().includes('open_direct'), `нет прямого пути: ${env.diags()}`);
+      check(env.diags().includes('back_home'), `нет возврата к списку: ${env.diags()}`);
+    },
+  ],
+  [
+    'автоодобрение: черновик запрос на черновике даёт open_same',
+    async (shim) => {
+      const { env, fibers } = await approvalChatPage(shim, { pane: 'draft', openTask: false });
+      env.window.ZcodeShim.open({ draft: 1 });
+      env.directStep();
+      env.mutate();
+      await wait(220);
+
+      check(env.diags().includes('open_same'), `нет open_same: ${env.diags()}`);
+      check(fibers.created.length === 0, `черновик открыт повторно: ${fibers.created.length}`);
+      check(paneOf(env) === 'draft', `страница изменилась: панель ${paneOf(env)}`);
+      check(!env.diags().includes('back_home'), `лишний возврат к списку: ${env.diags()}`);
+    },
+  ],
+  [
+    'автоодобрение: черновик запрос на списке нажимает новый чат',
+    async (shim) => {
+      const env = makeEnv(shim, 'ready', { manualOpen: true });
+      env.showPage('home');
+      env.pane(null);
+      const button = env.taskNewButton();
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false });
+      await waitStrings(env);
+
+      env.window.ZcodeShim.open({ draft: 1 });
+      env.openStep();
+      await wait(220);
+
+      check(button.clicks === 1, `кнопка «Новый чат» не нажата: ${button.clicks}`);
+      check(paneOf(env) === 'draft', `панель не стала черновиком: ${paneOf(env)}`);
+      check(!env.diags().includes('back_home'), `на списке нажата «домой»: ${env.diags()}`);
+    },
+  ],
+  [
+    'автоодобрение: черновик запрос отменяется действием пользователя',
+    async (shim) => {
+      const { env, fibers } = await approvalChatPage(shim, { newTask: 'ok' });
+      env.window.ZcodeShim.open({ draft: 1 });
+      env.fire('pointerdown');
+      check(env.diags().includes('open_cancelled'), `запрос не отменён: ${env.diags()}`);
+
+      for (let step = 0; step < 10; step += 1) env.directStep();
+      for (let step = 0; step < 2; step += 1) env.openStep();
+      env.mutate();
+      await wait(220);
+
+      check(env.diags().includes('open_direct'), `нет прямого пути: ${env.diags()}`);
+      check(fibers.created.length === 1, `обращений onCreateTask: ${fibers.created.length}`);
+      check(
+        !env.diags().includes('back_home') && !env.diags().includes('open_found'),
+        `после отмены запущен запасный путь: ${env.diags()}`,
+      );
+      check(paneOf(env) === 'draft', `панель не стала черновиком: ${paneOf(env)}`);
+    },
+  ],
+  [
+    'автоодобрение: черновик запрос отменяет восстановление при запуске',
+    async (shim) => {
+      const store = {
+        [OPEN_KEY]: JSON.stringify({ key: '/ws/proj-main:sess-a', title: 'Отчёт', session: 'sess-a' }),
+      };
+      const env = makeEnv(shim, 'ready', { manualOpen: true, manualDirect: true, store });
+      const tasks = [task('sess-a', 'Отчёт')];
+      env.reactPage().set([session('sess-a', 'Отчёт')], 'live');
+      env.reactPage().setTree(tasks, AUTO_PROJECTS);
+      env.showPage('chat', ['.lucide-arrow-left']);
+      env.pane('sess-a');
+      const fibers = fiberShell(env, {
+        tasks,
+        projects: AUTO_PROJECTS,
+        workspace: { path: '/ws/proj-main', identity: '' },
+      });
+      env.window.ZcodeShim.configure({ bypass: false, reopen: true });
+      await waitStrings(env);
+
+      env.window.ZcodeShim.open({ draft: 1 });
+      check(env.diags().includes('restore_cancelled'), `восстановление не отменено: ${env.diags()}`);
+      env.directStep();
+      env.mutate();
+      await wait(220);
+
+      check(env.diags().includes('open_direct'), `нет прямого пути: ${env.diags()}`);
+      check(fibers.created.length === 1, `обращений onCreateTask: ${fibers.created.length}`);
+      check(paneOf(env) === 'draft', `панель не стала черновиком: ${paneOf(env)}`);
+    },
+  ],
+  // Заголовок ввода новой локали без таблицы страницы: списки из ресурсов приложения знают его, как русский.
+  [
+    'заголовок ввода локали 4.2.0 без таблицы страницы',
+    async (shim) => {
+      const env = makeEnv(shim);
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false });
+      env.pane('sess-a');
+      const titles = ['Se necesita tu respuesta', 'Sua confirmação é necessária', 'Yanıtınız gerekiyor'];
+      // Вопрос узнаётся без таблицы страницы: сессия панели даёт признак открытого чата. Незнакомый заголовок
+      // вопросом не считается — сессии у него нет.
+      for (const title of titles) {
+        const message = notify(env, title, { body: 'Вопрос' });
+        check(!message.id, `без таблицы страницы у заголовка «${title}» есть id: ${JSON.stringify(message)}`);
+        check(
+          message.open === 1,
+          `заголовок «${title}» не признан вопросом без таблицы: ${JSON.stringify(message)}`,
+        );
+      }
+      const unknown = notify(env, 'Неизвестный заголовок', { body: 'Вопрос' });
+      check(unknown.open === 0, `незнакомый заголовок признан вопросом: ${JSON.stringify(unknown)}`);
+    },
+  ],
+  // Таблиц шима нет: уведомление уходит без типа, названия и чата, тихо; таблица страницы возвращает всё.
+  [
+    'без таблиц шима запасной путь молчит',
+    async (shim) => {
+      const env = makeEnv(shim, undefined, { noTables: true });
+      env.add('Отчёт', true);
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт' });
+      check(!done.id, `без таблиц шима уведомлению приписан id: ${JSON.stringify(done)}`);
+      check(
+        !done.task && done.open === 0,
+        `без таблиц шима название или чат всё равно узнаны: ${JSON.stringify(done)}`,
+      );
+      const loaded = makeEnv(shim, 'ready', { noTables: true });
+      loaded.add('Отчёт', true);
+      loaded.window.ZcodeShim.configure({ bypass: false, reopen: false });
+      await waitFor(() => loaded.diags().includes('strings_ready'), LOAD_TIMEOUT_MS);
+      const withTable = notify(loaded, 'Задача завершена', { body: 'Задача: Отчёт' });
+      check(
+        withTable.id === 'notification.completed' && withTable.task === 'Отчёт' && withTable.open === 0,
+        `без таблиц шима, но с таблицей страницы: ${JSON.stringify(withTable)}`,
+      );
+    },
+  ],
+  // В таблицах шима строки чужого типа отсеиваются: числовой и пустой элементы не ломают запасной путь.
+  [
+    'строки чужого типа в таблицах шима отсеиваются',
+    async (shim) => {
+      const env = makeEnv(shim, undefined, {
+        tables: { input: [null, 7, 'Требуется ваш ответ'], prefixes: ['Задача: ', '', false] },
+      });
+      env.add('Альфа', true, true);
+      env.pane('sess-a');
+      env.window.ZcodeShim.configure({ bypass: false, reopen: false });
+      const done = notify(env, 'Задача завершена', { body: 'Задача: Отчёт' });
+      check(done.task === 'Отчёт', `название не из строкового префикса: ${JSON.stringify(done)}`);
+      const input = notify(env, 'Требуется ваш ответ', { body: 'Вопрос' });
+      check(input.open === 1, `открытый чат с отметкой не распознан: ${JSON.stringify(input)}`);
+    },
+  ],
+  // --- S-047: порядок страницы, сообщение order и pin. ---
+  [
+    'S-047 порядок страницы: закреплённые, проекты по position, разделы',
+    async (shim) => {
+      const projects = [
+        { id: 'pinned', hostId: 'local', name: 'Закреплённый проект', pinned: true, position: 5 },
+        { id: 'a', hostId: 'local', name: 'A', position: 2 },
+        { id: 'b', hostId: 'local', name: 'B', position: 1 },
+      ];
+      const tasks = [
+        task('t-pinned', 'Закреплённая', { project: 'a', pinned: true, createdAt: 10 }),
+        task('t-a', 'A', { project: 'a', createdAt: 20 }),
+        task('t-b', 'B', { project: 'b', createdAt: 30 }),
+        task('t-p', 'P', { project: 'pinned', createdAt: 40 }),
+        task('t-c', 'C', { project: null, createdAt: 50 }),
+      ];
+      const env = await indexPage(shim, 'ready', { tree: tasks, projects });
+      watchTasks(env, tasks);
+      env.indexTick();
+      check(
+        JSON.stringify(pageOrderOf(env)) === JSON.stringify(['t-pinned', 't-p', 't-b', 't-a', 't-c']),
+        `порядок страницы: ${JSON.stringify(ordersOf(env))}`,
+      );
+      const items = (ordersOf(env).at(-1) || { items: [] }).items;
+      check(items.find((item) => item.id === 't-pinned')?.pin === 1, `pin закреплённой задачи: ${JSON.stringify(items)}`);
+      check(
+        items.filter((item) => item.pin !== undefined).length === 1,
+        `pin только у закреплённой задачи: ${JSON.stringify(items)}`,
+      );
+    },
+  ],
+  [
+    'S-047 компаратор: активные раньше по createdAt, прочие по lastActivityAt и updatedAt',
+    async (shim) => {
+      const projects = [{ id: 'p', hostId: 'local', name: 'P', position: 1 }];
+      const tasks = [
+        task('t-run-old', 'Активный старый', { project: 'p', phase: 'running', createdAt: 100 }),
+        task('t-run-new', 'Активный новый', { project: 'p', phase: 'running', createdAt: 200 }),
+        task('t-bg', 'Фоновый', { project: 'p', background: true, createdAt: 50 }),
+        task('t-up500', 'Обновлён 500', { project: 'p', updatedAt: 500, createdAt: 1 }),
+        task('t-up900', 'Активность 900', { project: 'p', updatedAt: 100, at: 900, createdAt: 1 }),
+        task('t-new', 'Создан позже', { project: 'p', updatedAt: 900, createdAt: 20 }),
+        task('t-old', 'Создан раньше', { project: 'p', updatedAt: 900, createdAt: 10 }),
+        task('t-x', 'Икс', { project: 'p', updatedAt: 900, createdAt: 10 }),
+        task('t-y', 'Игрек', { project: 'p', updatedAt: 900, createdAt: 10 }),
+      ];
+      const env = await indexPage(shim, 'ready', { tree: tasks, projects });
+      watchTasks(env, tasks);
+      env.indexTick();
+      check(
+        JSON.stringify(pageOrderOf(env)) ===
+          JSON.stringify(['t-run-new', 't-run-old', 't-bg', 't-new', 't-y', 't-x', 't-old', 't-up900', 't-up500']),
+        `порядок компаратора: ${JSON.stringify(ordersOf(env))}`,
+      );
+    },
+  ],
+  [
+    'S-047 порядок разделов projects/conversations читается из localStorage',
+    async (shim) => {
+      const key = 'zcode-sidebar-purpose-section-preferences';
+      const projects = [{ id: 'p', hostId: 'local', name: 'P', position: 1 }];
+      const tasks = [
+        task('t-p', 'Проектная', { project: 'p' }),
+        task('t-c', 'Свободная', { project: null }),
+      ];
+      const conversationsFirst = await indexPage(shim, 'ready', {
+        store: { [key]: JSON.stringify({ sectionOrder: ['conversations', 'projects'] }) },
+        tree: tasks,
+        projects,
+      });
+      watchTasks(conversationsFirst, tasks);
+      conversationsFirst.indexTick();
+      check(
+        JSON.stringify(pageOrderOf(conversationsFirst)) === JSON.stringify(['t-c', 't-p']),
+        `разделы conversations/projects: ${JSON.stringify(ordersOf(conversationsFirst))}`,
+      );
+      // Битая запись — порядок по умолчанию: projects раньше conversations.
+      const fallback = await indexPage(shim, 'ready', {
+        store: { [key]: '{не JSON' },
+        tree: tasks,
+        projects,
+      });
+      watchTasks(fallback, tasks);
+      fallback.indexTick();
+      check(
+        JSON.stringify(pageOrderOf(fallback)) === JSON.stringify(['t-p', 't-c']),
+        `разделы по умолчанию: ${JSON.stringify(ordersOf(fallback))}`,
+      );
+    },
+  ],
+  [
+    'S-047 status упорядочен по рангу страницы и несёт pin',
+    async (shim) => {
+      const projects = [
+        { id: 'a', hostId: 'local', name: 'A', position: 1 },
+        { id: 'b', hostId: 'local', name: 'B', position: 2 },
+      ];
+      const env = await indexPage(shim, 'ready', {
+        tree: [
+          task('t-run', 'Работа', { project: 'a', phase: 'running' }),
+          task('t-err', 'Ошибка', { project: 'b', phase: 'error' }),
+          task('t-pin', 'Закреплённая', { project: 'b', pinned: true, permissions: 1 }),
+        ],
+        projects,
+      });
+      check(
+        statusesOf(env).join() === 'permission:Закреплённая;running:Работа;error:Ошибка',
+        `порядок status: ${JSON.stringify(statusesOf(env))}`,
+      );
+      const items = statusItemsOf(env);
+      check(
+        JSON.stringify(items.map((item) => item.pin ?? 0)) === JSON.stringify([1, 0, 0]),
+        `pin в status: ${JSON.stringify(items)}`,
+      );
+    },
+  ],
+  [
+    'S-047 order уходит для списка слежения, повторяется только при смене',
+    async (shim) => {
+      const projects = [
+        { id: 'a', hostId: 'local', name: 'A', position: 1 },
+        { id: 'b', hostId: 'local', name: 'B', position: 2 },
+      ];
+      const tasks = [
+        task('t-a', 'A', { project: 'a' }),
+        task('t-b', 'B', { project: 'b' }),
+        task('t-c', 'Не следим', { project: 'a' }),
+      ];
+      const env = await indexPage(shim, 'ready', { tree: tasks, projects });
+      // Первый шаг опроса мог уйти с пустым списком слежения: дальше считаем только сообщения после него.
+      const initial = ordersOf(env).length;
+      env.window.ZcodeShim.watchChats([
+        { id: 't-a', title: 'A' },
+        { id: 't-missing', title: 'Нет в дереве' },
+        { key: '/ws:t-b', title: 'B' },
+      ]);
+      env.indexTick();
+      check(ordersOf(env).length === initial + 1, `сообщений order: ${JSON.stringify(ordersOf(env))}`);
+      check(
+        JSON.stringify(pageOrderOf(env)) === JSON.stringify(['t-a', 't-b']),
+        `состав order: ${JSON.stringify(ordersOf(env))}`,
+      );
+      for (let step = 0; step < 3; step += 1) env.indexTick();
+      check(ordersOf(env).length === initial + 1, `повтор без изменений: ${JSON.stringify(ordersOf(env))}`);
+      // Сменился порядок страницы — ушло новое сообщение.
+      env.reactPage().setTree(tasks, [
+        { id: 'a', hostId: 'local', name: 'A', position: 3 },
+        { id: 'b', hostId: 'local', name: 'B', position: 1 },
+      ]);
+      env.indexTick();
+      check(ordersOf(env).length === initial + 2, `смена ранга не ушла: ${JSON.stringify(ordersOf(env))}`);
+      check(
+        JSON.stringify(pageOrderOf(env)) === JSON.stringify(['t-b', 't-a']),
+        `порядок после смены: ${JSON.stringify(ordersOf(env))}`,
+      );
+      // Дерева нет — сообщение не уходит, прежний порядок остаётся приложению.
+      env.reactPage().dropTree();
+      env.indexTick();
+      check(ordersOf(env).length === initial + 2, `order без дерева: ${JSON.stringify(ordersOf(env))}`);
+    },
+  ],
+  [
+    'S-047 order ограничен 64 записями списка слежения',
+    async (shim) => {
+      const projects = [{ id: 'p', hostId: 'local', name: 'P', position: 1 }];
+      const tasks = Array.from({ length: 70 }, (unused, at) => task(`t-${at}`, `Чат ${at}`, { project: 'p' }));
+      const env = await indexPage(shim, 'ready', { tree: tasks, projects });
+      watchTasks(env, tasks);
+      env.indexTick();
+      const message = ordersOf(env).at(-1);
+      check(!!message, `сообщение order не ушло: ${JSON.stringify(ordersOf(env))}`);
+      check(message.items.length === 64, `элементов order: ${message.items.length}`);
+      const ranks = message.items.map((item) => item.r);
+      check(
+        ranks.length === 64 && new Set(ranks).size === 64 && ranks.every((rank) => rank >= 0 && rank < 70),
+        `ранги не уникальны или вне 0..69: ${JSON.stringify(message.items.slice(0, 3))}`,
+      );
+    },
+  ],
+  [
+    'S-047 order укладывается в предел моста: длинные идентификаторы режутся с конца',
+    async (shim) => {
+      const projects = [{ id: 'p', hostId: 'local', name: 'P', position: 1 }];
+      const idAt = (at) => `sess-${String(at).padStart(2, '0')}-${'x'.repeat(120)}`;
+      const tasks = Array.from({ length: 64 }, (unused, at) => task(idAt(at), `Чат ${at}`, { project: 'p' }));
+      const env = await indexPage(shim, 'ready', { tree: tasks, projects });
+      watchTasks(env, tasks);
+      env.indexTick();
+      const message = ordersOf(env).at(-1);
+      check(!!message, `сообщение order не ушло: ${JSON.stringify(ordersOf(env))}`);
+      const text = JSON.stringify(message);
+      check(text.length <= 4096, `длина order ${text.length}: ${text.slice(0, 120)}…`);
+      check(
+        message.items.length > 0 && message.items.length < 64,
+        `записи не урезаны: ${message.items.length}`,
+      );
+      // Режется хвост списка слежения: избранное в его начале остаётся. Проверяем, что остался префикс.
+      const kept = message.items.map((item) => item.id);
+      const expected = tasks.slice(0, kept.length).map((item) => item.taskId);
+      check(
+        JSON.stringify(kept) === JSON.stringify(expected),
+        `урезан не хвост: ${JSON.stringify(kept.slice(0, 3))}…`,
+      );
+      const count = ordersOf(env).length;
+      env.indexTick();
+      check(ordersOf(env).length === count, `повтор без изменений: ${JSON.stringify(ordersOf(env))}`);
+    },
+  ],
+  [
+    'S-047 order с длинными идентификаторами и pin укладывается в предел моста',
+    async (shim) => {
+      const projects = [{ id: 'p', hostId: 'local', name: 'P', position: 1 }];
+      const idAt = (at) => `sess-${at}`.padEnd(47, 'x');
+      const tasks = Array.from(
+        { length: 64 },
+        (unused, at) => task(idAt(at), `Чат ${at}`, { project: 'p', pinned: true }),
+      );
+      const env = await indexPage(shim, 'ready', { tree: tasks, projects });
+      watchTasks(env, tasks);
+      env.indexTick();
+      const message = ordersOf(env).at(-1);
+      check(!!message, `сообщение order не ушло: ${JSON.stringify(ordersOf(env))}`);
+      const text = JSON.stringify(message);
+      check(text.length <= 4096, `длина order ${text.length}: ${text.slice(0, 120)}…`);
+      check(
+        message.items.length > 0 && message.items.length < 64,
+        `записи не урезаны: ${message.items.length}`,
+      );
+      check(
+        message.items.every((item) => item.pin === 1),
+        `pin потерян при обрезке: ${JSON.stringify(message.items.slice(0, 3))}`,
+      );
+    },
+  ],
+  // --- 7.41: отсылки к другим чатам (часть B — поиск, показ, нажатие). ---
+  ...refSearchScenarios(),
+  ...refShowScenarios,
+  ...refClickScenarios,
 ];
 
 process.on('uncaughtException', (error) => {

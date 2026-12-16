@@ -1,52 +1,15 @@
 package ru.obutrimov.zcodeagent.notify
 
+import ru.obutrimov.zcodeagent.R
+
 /**
- * Запасные таблицы уведомлений: заголовки и префиксы пяти локалей веб-клиента ZCode 4.0.0 — они работают,
- * пока шим не загрузил таблицу переводов страницы, — и соответствие id сообщения типу события.
+ * Таблицы уведомлений страницы вендора. Заголовки и префиксы текста «Задача: {title}» лежат в ресурсах
+ * (`res/values/vendor_notification.xml`: переводы веб-клиента ZCode 4.2.0, пять локалей общие с 4.0.0; там же
+ * предупреждение о переводе)
+ * и читаются один раз за процесс; по ним работает запасной путь, пока шим не загрузил таблицу переводов
+ * страницы. Соответствие id сообщения типу события — здесь: это ключи переводов, от локали они не зависят.
  */
 object NotificationTitles {
-
-    /** Заголовок уведомления страницы и тип события. */
-    val TITLE_KINDS: Map<String, NotificationKind> = mapOf(
-        // завершённые задачи, в том числе off-peak
-        "任务已完成" to NotificationKind.TASK_DONE,
-        "Task completed" to NotificationKind.TASK_DONE,
-        "タスクが完了しました" to NotificationKind.TASK_DONE,
-        "Задача завершена" to NotificationKind.TASK_DONE,
-        "작업 완료" to NotificationKind.TASK_DONE,
-        "闲时任务已完成" to NotificationKind.TASK_DONE,
-        "Idle-time task finished" to NotificationKind.TASK_DONE,
-        "アイドル時間タスクが終了しました" to NotificationKind.TASK_DONE,
-        "Задача на время простоя завершена" to NotificationKind.TASK_DONE,
-        "유휴 시간 작업 완료" to NotificationKind.TASK_DONE,
-        // упавшие задачи, в том числе off-peak
-        "任务出错" to NotificationKind.TASK_FAILED,
-        "Task error occurred" to NotificationKind.TASK_FAILED,
-        "タスクでエラーが発生しました" to NotificationKind.TASK_FAILED,
-        "Ошибка в задаче" to NotificationKind.TASK_FAILED,
-        "작업 오류가 발생했습니다" to NotificationKind.TASK_FAILED,
-        "闲时任务失败" to NotificationKind.TASK_FAILED,
-        "Idle-time task failed" to NotificationKind.TASK_FAILED,
-        "アイドル時間タスクが失敗しました" to NotificationKind.TASK_FAILED,
-        "Ошибка задачи на время простоя" to NotificationKind.TASK_FAILED,
-        "유휴 시간 작업 실패" to NotificationKind.TASK_FAILED,
-        // вопросы, запросы разрешения, ожидание одобрения плана
-        "需要你的回复" to NotificationKind.NEEDS_INPUT,
-        "Your response is needed" to NotificationKind.NEEDS_INPUT,
-        "回答が必要です" to NotificationKind.NEEDS_INPUT,
-        "Требуется ваш ответ" to NotificationKind.NEEDS_INPUT,
-        "응답이 필요합니다" to NotificationKind.NEEDS_INPUT,
-        "需要你的确认" to NotificationKind.NEEDS_INPUT,
-        "Your confirmation is needed" to NotificationKind.NEEDS_INPUT,
-        "確認が必要です" to NotificationKind.NEEDS_INPUT,
-        "Требуется ваше подтверждение" to NotificationKind.NEEDS_INPUT,
-        "확인이 필요합니다" to NotificationKind.NEEDS_INPUT,
-        "计划等待确认" to NotificationKind.NEEDS_INPUT,
-        "Plan awaiting approval" to NotificationKind.NEEDS_INPUT,
-        "プランの承認待ち" to NotificationKind.NEEDS_INPUT,
-        "План ожидает одобрения" to NotificationKind.NEEDS_INPUT,
-        "계획 승인 대기 중" to NotificationKind.NEEDS_INPUT,
-    )
 
     /** Тип события по id сообщения — ключу переводов, который шим узнал по заголовку. */
     val ID_KINDS: Map<String, NotificationKind> = mapOf(
@@ -60,6 +23,37 @@ object NotificationTitles {
         "plugin.discovery.confirmTitle" to NotificationKind.ATTENTION,
     )
 
-    /** Префиксы текста «Задача: {title}». */
-    val BODY_PREFIXES: List<String> = listOf("任务：", "Task: ", "タスク: ", "Задача: ", "작업: ")
+    private var titleKinds: Map<String, NotificationKind> = emptyMap()
+    private var prefixes: List<String> = emptyList()
+
+    /** Заголовок уведомления страницы и тип события; пуст, пока таблицы не прочитаны. */
+    val TITLE_KINDS: Map<String, NotificationKind>
+        get() = titleKinds
+
+    /** Префиксы текста «Задача: {title}»; пусты, пока таблицы не прочитаны. */
+    val BODY_PREFIXES: List<String>
+        get() = prefixes
+
+    /** Таблицы из ресурсов приложения: [array] отдаёт строковый массив по идентификатору. */
+    fun install(array: (Int) -> Array<String>) {
+        install(
+            taskDone = array(R.array.vendor_titles_task_done).toList(),
+            taskFailed = array(R.array.vendor_titles_task_failed).toList(),
+            needsInput = array(R.array.vendor_titles_needs_input).toList(),
+            bodyPrefixes = array(R.array.vendor_body_prefixes).toList(),
+        )
+    }
+
+    /** Таблицы по спискам заголовков и префиксов; новый вызов заменяет прежние таблицы. */
+    fun install(
+        taskDone: List<String>,
+        taskFailed: List<String>,
+        needsInput: List<String>,
+        bodyPrefixes: List<String>,
+    ) {
+        titleKinds = taskDone.associateWith { NotificationKind.TASK_DONE } +
+            taskFailed.associateWith { NotificationKind.TASK_FAILED } +
+            needsInput.associateWith { NotificationKind.NEEDS_INPUT }
+        prefixes = bodyPrefixes
+    }
 }

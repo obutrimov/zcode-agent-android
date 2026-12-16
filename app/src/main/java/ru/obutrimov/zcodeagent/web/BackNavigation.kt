@@ -55,6 +55,7 @@ fun ScreenState.backScreen(): BackScreen = when (this) {
 /**
  * Решение по системному «Назад». Заставка важнее экрана: на холодном старте нажатие иначе сворачивало приложение
  * или меняло невидимый экран под заставкой, и принятая страница оставалась за экраном ввода ссылки.
+ * Заставка автоодобрения гасит нажатие, пока шим ведёт чат под ней.
  * Наложение сканера QR-кода — видоискатель, панель отказа в разрешении или недоступности камеры — «Назад»
  * только закрывает ([ScannerState.shown]) — на любом экране, кроме заставки.
  */
@@ -63,8 +64,10 @@ fun backAction(
     screen: BackScreen,
     link: String?,
     scanner: ScannerState = ScannerState.CLOSED,
+    approvingShown: Boolean = false,
 ): BackAction = when {
     splashShown -> BackAction.SWALLOW
+    approvingShown -> BackAction.SWALLOW
     scanner.shown -> BackAction.CLOSE_SCANNER
     screen == BackScreen.PAGE -> BackAction.PAGE
     screen == BackScreen.LINK_INPUT -> BackAction.LEAVE

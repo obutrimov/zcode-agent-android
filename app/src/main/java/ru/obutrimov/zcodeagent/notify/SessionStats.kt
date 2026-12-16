@@ -9,8 +9,9 @@ import ru.obutrimov.zcodeagent.R
 data class SessionNumbers(val active: Int = 0, val attention: Int = 0)
 
 /**
- * Числа уведомления сессии — один держатель на процесс: их присылает шим по индексу сессий страницы,
- * сервис обновляет уведомление при изменении. Значение переживает уничтожение Activity.
+ * Числа уведомления сессии — один держатель на процесс: их присылает шим по дереву задач страницы,
+ * сервис обновляет уведомление при изменении чисел и списка активных чатов. Значение переживает уничтожение
+ * Activity.
  */
 object SessionStats {
 
@@ -51,19 +52,41 @@ private const val SEPARATOR = " · "
 
 /**
  * Текст уведомления сессии по фазе соединения [phase]: при потере и проверке — предупреждение важнее чисел;
- * при устойчивом соединении — числа задач [stats], без чисел — [hint].
+ * при восстановлении и устойчивом соединении — числа задач [stats], без чисел — [hint].
  */
 fun sessionText(phase: LinkPhase, stats: String?, downText: String, checkText: String, hint: String): String =
     when (phase) {
         LinkPhase.DOWN -> downText
         LinkPhase.CHECK -> checkText
-        LinkPhase.UP -> stats ?: hint
+        LinkPhase.RESTORED, LinkPhase.UP -> stats ?: hint
     }
 
-/** Заголовок уведомления сессии по фазе соединения [phase]: активной сессии, потери или проверки. */
+/**
+ * Заголовок уведомления сессии по фазе соединения [phase]: активной сессии, потери, проверки или
+ * восстановления.
+ */
 fun sessionTitle(phase: LinkPhase): Int =
     when (phase) {
         LinkPhase.DOWN -> R.string.notification_session_title_down
         LinkPhase.CHECK -> R.string.notification_session_title_check
+        LinkPhase.RESTORED -> R.string.notification_session_title_restored
         LinkPhase.UP -> R.string.notification_session_title
+    }
+
+/**
+ * Текст развёрнутого уведомления сессии по фазе соединения [phase]: при потере и проверке — тот же текст, что у
+ * свёрнутого ([downText], [checkText]); при восстановлении и устойчивом соединении — строку чисел [stats], без
+ * чисел — [hint].
+ */
+fun sessionDetail(
+    phase: LinkPhase,
+    stats: String?,
+    downText: String,
+    checkText: String,
+    hint: String,
+): String =
+    when (phase) {
+        LinkPhase.DOWN -> downText
+        LinkPhase.CHECK -> checkText
+        LinkPhase.RESTORED, LinkPhase.UP -> stats ?: hint
     }

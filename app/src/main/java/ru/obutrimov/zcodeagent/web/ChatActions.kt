@@ -11,15 +11,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import ru.obutrimov.zcodeagent.R
 import ru.obutrimov.zcodeagent.chat.ChatHeader
+import ru.obutrimov.zcodeagent.settings.AppSettings
 
 /**
- * Четыре кнопки заголовка перед «Ещё», слева направо: активные чаты, предыдущий чат, звезда избранного текущего
- * чата, список избранного. Звезда и список избранного стоят рядом; без чата выключена только звезда — списки
- * пусты, когда чатов в них нет. Пока показано наложение сканера QR ([enabled] — false), кнопки выключены — как
- * меню шапки.
+ * Кнопки шапки перед «Ещё» по [buttons], слева направо: активные чаты, предыдущий чат, звезда избранного
+ * текущего чата, список избранного. Выключенная настройка убирает свою кнопку целиком: «Активные чаты»,
+ * «Предыдущий чат» или обе кнопки избранного — звезду и список вместе. Звезда и список избранного стоят рядом;
+ * без чата выключена только звезда — списки пусты, когда чатов в них нет. Пока показано наложение сканера QR
+ * ([enabled] — false), кнопки выключены — как меню шапки.
  */
 @Composable
 fun ChatActions(
+    buttons: ChatButtons,
     chat: ChatHeader,
     onOpenActive: () -> Unit,
     onPreviousChat: () -> Unit,
@@ -27,32 +30,52 @@ fun ChatActions(
     onOpenFavorites: () -> Unit,
     enabled: Boolean = true,
 ) {
-    HeaderIcon(
-        icon = R.drawable.ic_list_active,
-        label = stringResource(R.string.chats_active_open),
-        enabled = enabled,
-        onClick = onOpenActive,
-    )
-    HeaderIcon(
-        icon = R.drawable.ic_swap_chats,
-        label = stringResource(R.string.chat_previous),
-        enabled = enabled && chat.previous != null,
-        onClick = onPreviousChat,
-    )
-    val favorite = chat.currentFavorite
-    HeaderIcon(
-        icon = if (favorite) R.drawable.ic_star_filled else R.drawable.ic_star,
-        label = stringResource(if (favorite) R.string.chat_favorite_remove else R.string.chat_favorite_add),
-        enabled = enabled && chat.current != null,
-        onClick = onToggleFavorite,
-    )
-    HeaderIcon(
-        icon = R.drawable.ic_list_favorites,
-        label = stringResource(R.string.chat_favorites_open),
-        enabled = enabled,
-        onClick = onOpenFavorites,
-    )
+    if (buttons.active) {
+        HeaderIcon(
+            icon = R.drawable.ic_list_active,
+            label = stringResource(R.string.chats_active_open),
+            enabled = enabled,
+            onClick = onOpenActive,
+        )
+    }
+    if (buttons.previous) {
+        HeaderIcon(
+            icon = R.drawable.ic_swap_chats,
+            label = stringResource(R.string.chat_previous),
+            enabled = enabled && chat.previous != null,
+            onClick = onPreviousChat,
+        )
+    }
+    if (buttons.favorites) {
+        val favorite = chat.currentFavorite
+        HeaderIcon(
+            icon = if (favorite) R.drawable.ic_star_filled else R.drawable.ic_star,
+            label = stringResource(if (favorite) R.string.chat_favorite_remove else R.string.chat_favorite_add),
+            enabled = enabled && chat.current != null,
+            onClick = onToggleFavorite,
+        )
+        HeaderIcon(
+            icon = R.drawable.ic_list_favorites,
+            label = stringResource(R.string.chat_favorites_open),
+            enabled = enabled,
+            onClick = onOpenFavorites,
+        )
+    }
 }
+
+/** Какие кнопки шапки стоят перед «Ещё». */
+data class ChatButtons(
+    val active: Boolean,
+    val previous: Boolean,
+    val favorites: Boolean,
+)
+
+/** Кнопки шапки по настройкам: звезда и список избранного скрываются одной настройкой. */
+fun chatButtons(settings: AppSettings): ChatButtons = ChatButtons(
+    active = settings.showActiveChatsButton,
+    previous = settings.showPreviousChatButton,
+    favorites = settings.showFavoritesButtons,
+)
 
 @Composable
 private fun HeaderIcon(icon: Int, label: String, enabled: Boolean, onClick: () -> Unit) {

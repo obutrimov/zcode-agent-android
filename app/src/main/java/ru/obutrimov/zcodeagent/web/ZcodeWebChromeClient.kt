@@ -1,12 +1,15 @@
 package ru.obutrimov.zcodeagent.web
 
 import android.graphics.Bitmap
+import android.net.Uri
 import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient.FileChooserParams
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -33,7 +36,23 @@ class ZcodeWebChromeClient(
     private val onOAuthWindow: (OAuthPopupWindow) -> Unit,
     private val onOAuthComplete: (returnUrl: String) -> Unit,
     private val onOAuthClosed: (reason: String) -> Unit,
+    private val onFileChooser: (ValueCallback<Array<Uri>>, FileChooserParams) -> Unit,
 ) : AppChromeClient() {
+
+    /**
+     * Страница просит выбрать файлы. Колбэк уходит в Activity через держатель
+     * процесса: WebView переживает Activity. true — запрос принят, колбэк будет
+     * вызван, в том числе при невозможности открыть системный выбор.
+     */
+    override fun onShowFileChooser(
+        view: WebView?,
+        filePathCallback: ValueCallback<Array<Uri>>,
+        fileChooserParams: FileChooserParams,
+    ): Boolean {
+        if (view !is WebView) return false
+        onFileChooser(filePathCallback, fileChooserParams)
+        return true
+    }
 
     override fun onCreateWindow(
         view: WebView?,

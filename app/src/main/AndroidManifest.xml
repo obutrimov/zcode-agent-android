@@ -34,6 +34,11 @@
             <data android:scheme="mailto" />
         </intent>
         <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <data android:mimeType="image/*" />
+        </intent>
+        <intent>
             <action android:name="android.intent.action.RINGTONE_PICKER" />
         </intent>
         <package android:name="com.transsion.phonemaster" />
@@ -70,6 +75,17 @@
             android:exported="false"
             android:stopWithTask="false"
             android:foregroundServiceType="remoteMessaging|dataSync" />
+
+        <!-- Открытие изображений-артефактов системным просмотрщиком: только чтение из cacheDir/artifacts. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/artifact_paths" />
+        </provider>
     </application>
 
 </manifest>

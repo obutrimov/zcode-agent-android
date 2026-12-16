@@ -46,4 +46,11 @@ class ListColorsTest {
     fun withoutPageDialogKeepsFallback() {
         assertEquals(fallback, listColors(null, fallback))
     }
+
+    @Test
+    fun rowSurfaceComesFromPage() {
+        assertEquals(0xFFFFFFFF.toInt(), page.rowSurface(theme).toArgb())
+        // Без стиля вырез закрашивается запасным фоном диалога.
+        assertEquals(theme, (null as PageStyle?).rowSurface(theme))
+    }
 }

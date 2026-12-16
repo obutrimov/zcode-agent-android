@@ -21,8 +21,8 @@ android {
         applicationId = "ru.obutrimov.zcodeagent"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -57,6 +57,12 @@ android {
             )
         }
     }
+}
+
+// Юнит-тесты читают таблицы уведомлений страницы вендора прямо из файла ресурсов: без явного
+// входа правка одного этого файла не перезапускала бы тесты.
+tasks.withType<Test>().configureEach {
+    inputs.file("src/main/res/values/vendor_notification.xml")
 }
 
 dependencies {

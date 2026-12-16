@@ -1,45 +1,36 @@
 package ru.obutrimov.zcodeagent.bridge
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import ru.obutrimov.zcodeagent.chat.MAX_PROJECT_LENGTH
 import ru.obutrimov.zcodeagent.chat.STATUS_TITLE_POINTS
 import ru.obutrimov.zcodeagent.contract.ZcodeShim
 import ru.obutrimov.zcodeagent.notify.NotificationTitles
+import ru.obutrimov.zcodeagent.notify.VendorNotificationResources
 
 class ShimScriptTest {
 
-    private val inputTitles = listOf(
-        "需要你的回复",
-        "Your response is needed",
-        "回答が必要です",
-        "Требуется ваш ответ",
-        "응답이 필요합니다",
-        "需要你的确认",
-        "Your confirmation is needed",
-        "確認が必要です",
-        "Требуется ваше подтверждение",
-        "확인이 필요합니다",
-        "计划等待确认",
-        "Plan awaiting approval",
-        "プランの承認待ち",
-        "План ожидает одобрения",
-        "계획 승인 대기 중",
-    )
-
-    private val bodyPrefixes = listOf("任务：", "Task: ", "タスク: ", "Задача: ", "작업: ")
+    @Before
+    fun installVendorTables() {
+        VendorNotificationResources.install()
+    }
 
     @Test
-    fun scriptContainsVendorTables() {
-        for (title in inputTitles) {
-            assertTrue("в шиме нет заголовка «$title»", ZcodeShim.SCRIPT.contains(title))
+    fun tablesComeFromResourcesNotFromScript() {
+        // Заголовки и префиксы страницы шим берёт из window.ZcodeShimTables: их ставит нативная сторона из ресурсов.
+        val tables = VendorNotificationResources.tables()
+        for (title in tables.taskDone + tables.taskFailed + tables.needsInput) {
+            assertFalse("в шиме остался заголовок «$title»", ZcodeShim.SCRIPT.contains(title))
             assertTrue("в TITLE_KINDS нет заголовка «$title»", NotificationTitles.TITLE_KINDS.containsKey(title))
         }
-        for (prefix in bodyPrefixes) {
-            assertTrue("в шиме нет префикса «$prefix»", ZcodeShim.SCRIPT.contains(prefix))
+        for (prefix in tables.bodyPrefixes) {
+            assertFalse("в шиме остался префикс «$prefix»", ZcodeShim.SCRIPT.contains(prefix))
             assertTrue("в BODY_PREFIXES нет префикса «$prefix»", NotificationTitles.BODY_PREFIXES.contains(prefix))
         }
+        assertTrue("шим не читает таблицы из window.ZcodeShimTables", ZcodeShim.SCRIPT.contains("window.ZcodeShimTables"))
     }
 
     @Test
@@ -53,6 +44,40 @@ class ShimScriptTest {
             assertTrue("в шиме нет состояния $state", ZcodeShim.SCRIPT.contains("WrappedWebSocket.$state"))
         }
         assertTrue(ZcodeShim.SCRIPT.contains("WrappedWebSocket.prototype = NativeWebSocket.prototype"))
+    }
+
+    @Test
+    fun scriptBlocksPageTelemetry() {
+        val script = ZcodeShim.SCRIPT
+        assertTrue("в cfg нет blockTelemetry", script.contains("blockTelemetry: false"))
+        assertTrue(
+            "configure не читает blockTelemetry",
+            script.contains("typeof next.blockTelemetry === 'boolean') cfg.blockTelemetry = next.blockTelemetry;"),
+        )
+        for (anchor in listOf(
+            "var TELEMETRY_MARK = '\"telemetry-report\"';",
+            "function blockedTelemetry(data) {",
+            "cfg.blockTelemetry !== true",
+            "typeof data !== 'string'",
+            "data.indexOf(TELEMETRY_MARK) === -1",
+            "JSON.parse(data)",
+            "frame.payload.zcode_type === 'telemetry-report'",
+            "function hookSend(socket) {",
+            "var nativeSend = socket.send.bind(socket);",
+            "socket.send = function (data) {",
+            "if (blockedTelemetry(data)) {",
+            "send({ m: 'diag', k: 'telemetry_blocked' });",
+            "return nativeSend(data);",
+        )) {
+            assertTrue("в шиме нет «$anchor»", script.contains(anchor))
+        }
+        // Перехват — у экземпляра, который отдаёт обёртка: прототип нативного WebSocket остаётся прежним.
+        val wrapper = script.substringAfter("var WrappedWebSocket = function").substringBefore("WrappedWebSocket.prototype")
+        assertTrue("WrappedWebSocket не ставит перехват send", wrapper.contains("hookSend(socket);"))
+        assertFalse(
+            "перехват поставлен на прототип",
+            Regex("""\.prototype\.send\s*=""").containsMatchIn(script),
+        );
     }
 
     @Test
@@ -332,7 +357,17 @@ class ShimScriptTest {
     @Test
     fun scriptTracksPageLink() {
         val script = ZcodeShim.SCRIPT
-        assertTrue("в шиме нет сообщения link", script.contains("send({ m: 'link', on: on ? 1 : 0 });"))
+        assertTrue("в шиме нет сообщения link", script.contains("send({ m: 'link', on: on ? 1 : 0, state: state });"))
+        assertTrue(
+            "в шиме нет списка состояний транспорта страницы",
+            script.contains(
+                "var TRANSPORT_STATES = ['idle', 'connecting', 'authenticating', 'paired', 'waiting', 'reconnecting',",
+            ),
+        )
+        assertTrue(
+            "в шиме нет правила связи по состоянию транспорта",
+            script.contains("var on = state ? state === 'paired' || state === 'suspended'"),
+        )
         assertTrue("в шиме нет признака оболочки страницы", script.contains("var SHELL_PAGE = '[data-mobile-page]';"))
         assertTrue(
             "в шиме нет плашки переподключения",
@@ -514,11 +549,11 @@ class ShimScriptTest {
         val script = ZcodeShim.SCRIPT
         assertTrue(
             "в шиме нет списка значков страницы",
-            script.contains("var ICON_NAMES = ['smartphone', 'message-circle-question-mark', 'shield-question-mark', 'clock-alert'];"),
+            script.contains("var ICON_NAMES = ['smartphone', 'message-circle-question-mark', 'shield-question-mark', 'clock-alert', 'hourglass', 'pin'];"),
         )
         assertTrue(
             "в шиме нет ролей цвета значков",
-            script.contains("var COLOR_ROLES = { success: 'text-success', destructive: 'text-destructive', warning: 'text-warning', unread: 'bg-icon-blue' };"),
+            script.contains("var COLOR_ROLES = { success: 'text-success', destructive: 'text-destructive', warning: 'text-warning', unread: 'bg-icon-blue', question: 'text-yellow-500' };"),
         )
         assertTrue("в шиме нет отбора главного модуля страницы", script.contains("if (isMainModule(src) && sameOrigin(src)) return src;"))
         assertTrue("в шиме нет поиска компонента по displayName", script.contains("if (!component || component.displayName !== wanted) continue;"))
@@ -577,9 +612,9 @@ class ShimScriptTest {
             "function statusOf(session) {",
             "if (pending.kind === 'permission' || pending.kind === 'pluginInstall') return 'permission';",
             "return auto && auto.state === 'snoozed' ? 'snoozed' : 'input';",
-            "function trackStatuses(tree, state) {",
+            "function trackStatuses(tree, state, ranks) {",
             "try { page.tree = findTree(); } catch (e) {}",
-            "try { trackStatuses(page.tree, state); } catch (e) {}",
+            "try { trackStatuses(page.tree, state, ranks); } catch (e) {}",
             "try { trackStats(page.tree, state); } catch (e) {}",
             "send({ m: 'status', items: items });",
             "'device-not-owned', 'unexpected-error', 'unsupported-action'];",
@@ -619,7 +654,7 @@ class ShimScriptTest {
             script.contains("Array.from(name).slice(0, MAX_PROJECT_TITLE)"),
         )
         // Список считается отправленным после отправки: сбой моста повторит сообщение на следующем шаге.
-        val statuses = script.substringAfter("function trackStatuses(tree, state) {").substringBefore("\n  function ")
+        val statuses = script.substringAfter("function trackStatuses(tree, state, ranks) {").substringBefore("\n  function")
         assertTrue(
             "список помечается отправленным до отправки",
             statuses.indexOf("send({ m: 'status', items: items });") > 0 &&
@@ -759,6 +794,269 @@ class ShimScriptTest {
             "return FAILURES.indexOf(reason) >= 0 ? reason : 'other';",
         )) {
             assertTrue("в шиме нет «$anchor»", script.contains(anchor))
+        }
+    }
+
+
+    @Test
+    fun notifyCarriesSessionId() {
+        val script = ZcodeShim.SCRIPT
+        for (anchor in listOf(
+            "function sessionByTitle(title) {",
+            "function showQuestion(name, titleKey, tag, source, sid) {",
+            "try { sid = (needsInput ? openChatId() : '') || sessionByTitle(taskTitle); } catch (e) { sid = ''; }",
+            "task: taskTitle, open: open, sid: sid",
+            "new Notification(title, { body: typeof body === 'string' ? body : '', tag: tag, sid: sid });",
+        )) {
+            assertTrue("в шиме нет «$anchor»", script.contains(anchor))
+        }
+        // Оба источника вопроса передают сессию; отступов в якоре нет — переформатирование шима тест не ломает.
+        for (pattern in listOf(Regex(""",\s*'index',\s*id\s*\)"""), Regex(""",\s*'tree',\s*id\s*\)"""))) {
+            assertTrue("в шиме нет вызова showQuestion с сессией: $pattern", pattern.containsMatchIn(script))
+        }
+    }
+
+    @Test
+    fun questionNotificationNamesTheChat() {
+        // Уведомление страницы о вопросе: первой строкой текста — название открытого чата, второй — запрос; на
+        // странице чата признак «чат открыт» считается по панели с сессией, тело режется до предела моста,
+        // чтение индекса за сессией ограждено. Отступов в якорях нет.
+        val script = ZcodeShim.SCRIPT
+        for (anchor in listOf(
+            "function originOpen(sid) {",
+            "return pane && sid === pane ? 1 : 0;",
+            "var open = questionOpen !== null ? questionOpen : originOpen(sid);",
+            "var MSG_TARGET = 4000;",
+            "if (text.length > MSG_TARGET && message.m === 'notify' && typeof message.body === 'string') {",
+            "try { sid = (needsInput ? openChatId() : '') || sessionByTitle(taskTitle); } catch (e) { sid = ''; }",
+            "function openChatTitle() {",
+            "function questionBody(body, named, chat) {",
+            "var chat = needsInput && !ownNote ? openChatTitle() : '';",
+            "var shown = needsInput ? questionBody(body, taskTitle, chat) : body;",
+            "body: shown, tag: tag, task: taskTitle, open: open, sid: sid",
+            "if (needsInput && !ownNote && !taskTitle && !chat) send({ m: 'diag', k: 'question_unnamed' });",
+            "ownNote = true;",
+            "ownNote = false;",
+            "if (!title) title = normTitle(indexTitleOf(id));",
+        )) {
+            assertTrue("в шиме нет «$anchor»", script.contains(anchor))
+        }
+    }
+
+    @Test
+    fun notifyMarksBackgroundCompletion() {
+        // «Задача завершена» при фоновой работе — новое сообщение в чате: сеанс ищется в живом индексе
+        // по названию (как sid), признак уходит только уведомлению о завершении. Отступов в якорях нет.
+        val script = ZcodeShim.SCRIPT
+        for (anchor in listOf(
+            "function busyOfCompletion(taskTitle) {",
+            "if (!isIndex(state) || state.status !== 'live') return undefined;",
+            "if (found) return null;",
+            "return found.phase === 'error' ? null : found.hasBackgroundWork === true;",
+            "try { busy = id === 'notification.completed' ? busyOfCompletion(taskTitle) : undefined; } catch (e) { busy = undefined; }",
+            "if (busy === true) send({ m: 'diag', k: 'done_busy' });",
+            "if (busy === null) send({ m: 'diag', k: 'done_unmatched' });",
+            "if (busy === true) message.bg = 1;",
+        )) {
+            assertTrue("в шиме нет «$anchor»", script.contains(anchor))
+        }
+    }
+
+    @Test
+    fun scrollAnchorsPresent() {
+        // Автопрокрутка имён (7.29): синтетические события строкам на экране, обёртка animate с
+        // playbackRate, срок повтора больше задержки вендора, счётчики diag. Отступов в якорях нет.
+        val script = ZcodeShim.SCRIPT
+        for (anchor in listOf(
+            "var SCROLL_GRACE_MS = 2200;",
+            "function scrollWanted() { return scroll.on && scroll.foreground && !scrollReduced() && !pageHidden(); }",
+            "function scrollEnter(row) { row.dispatchEvent(new MouseEvent('mouseenter')); }",
+            "function trackScroll() {",
+            "function applyScrollRate() {",
+            "function installScroll() {",
+            "if (scroll.on && scroll.rate !== 1 && animation && isScrollTarget(this)) animation.playbackRate = scroll.rate;",
+            "try { applyScroll(next); } catch (e) {}",
+            "send({ m: 'diag', k: scroll.on ? 'scroll_on' : 'scroll_off' });",
+        )) {
+            assertTrue("в шиме нет «$anchor»", script.contains(anchor))
+        }
+        // applyScroll стоит между applyPerformance и startIndexPoll; trackScroll — в scanIndex после trackFailure.
+        val perfAt = script.indexOf("try { applyPerformance(next); } catch (e) {}")
+        val scrollAt = script.indexOf("try { applyScroll(next); } catch (e) {}")
+        val pollAt = script.indexOf("try { startIndexPoll(); } catch (e) {}")
+        assertTrue("applyScroll не между applyPerformance и startIndexPoll", perfAt >= 0 && scrollAt > perfAt && pollAt > scrollAt)
+        val trackFailureAt = script.indexOf("try { trackFailure(); } catch (e) {}")
+        val trackScrollAt = script.indexOf("try { trackScroll(); } catch (e) {}", trackFailureAt)
+        assertTrue("trackScroll не в scanIndex после trackFailure", trackScrollAt > trackFailureAt)
+    }
+
+    @Test
+    fun scriptOpensArtifacts() {
+        val script = ZcodeShim.SCRIPT
+        for (anchor in listOf(
+            "data-workflow-artifact-id",
+            "workflow-artifact-image",
+            "workflow-artifact-html-card",
+            "[data-testid=\"workflow-artifact-version\"]",
+            "workflowRunArtifactRead",
+            "chat.toolCall.workflow.run.artifacts.open",
+            "chat.toolCall.workflow.run.artifacts.loading",
+            "var ARTIFACT_MAX_BYTES = 52428800;",
+            "'artifact_fetch'",
+            "'artifact_sent'",
+            "'artifact_fail'",
+        )) {
+            assertTrue("в шиме нет «$anchor»", script.contains(anchor))
+        }
+        // Выключенная настройка не ставит кнопку и не шлёт сообщения: признак проверяется до работы с вкладкой.
+        assertTrue("в шиме нет признака openArtifacts", script.contains("cfg.openArtifacts"))
+        // В бандлах 4.0.0/4.2.0 у контейнера нет data-workflow-artifact-version: версия читается из подписи.
+        assertFalse(
+            "в шиме остался мёртвый атрибут версии артефакта",
+            script.contains("data-workflow-artifact-version"),
+        )
+    }
+
+    @Test
+    fun scriptBuildsPageOrder() {
+        // Порядок страницы считает шим: раздел закреплённых, разделы страницы, закреплённые проекты, компаратор
+        // вендора с активностью и добивкой. Маркеры — привязка к бандлам 4.0.0 и 4.2.0.
+        val script = ZcodeShim.SCRIPT
+        for (anchor in listOf(
+            "function pageOrder(tree, state) {",
+            "zcode-sidebar-purpose-section-preferences",
+            "hasBackgroundWork",
+            "lastActivityAt",
+            "prewarming",
+            "createdAt",
+            "pinned",
+            "position",
+            "hostId",
+            "taskId",
+        )) {
+            assertTrue("в шиме нет «$anchor»", script.contains(anchor))
+        }
+        // Прежняя сортировка по важности состояния и свежести ушла.
+        assertFalse("STATUS_RANK остался в шиме", script.contains("STATUS_RANK"))
+        assertTrue("status не упорядочен по рангу", script.contains("a.rank - b.rank"))
+        assertTrue("status не несёт pin", script.contains("item.pin = 1"))
+    }
+
+    @Test
+    fun scriptSendsOrderForWatchList() {
+        val script = ZcodeShim.SCRIPT
+        assertTrue("в шиме нет рассылки порядка", script.contains("function trackOrder("))
+        assertTrue(
+            "в шиме нет сообщения order",
+            script.contains("send(message);\n    track.orderSent = text;"),
+        )
+        // Мост отбрасывает сообщение длиннее 4096 целиком: order режется по длине готового JSON, как projects.
+        assertTrue("в шиме нет предела длины order", script.contains("var MAX_ORDER_LENGTH = 4000;"))
+        assertTrue(
+            "order не режется по длине",
+            script.contains("while (items.length && text.length > MAX_ORDER_LENGTH)"),
+        )
+        // Ранги считаются один раз за шаг опроса — тем же снимком, что и список активных чатов.
+        assertTrue(
+            "порядок не считается на шаге опроса",
+            script.contains("pageOrder(page.tree, state)"),
+        )
+    }
+
+    @Test
+    fun refsLimitsMatchBridge() {
+        val script = ZcodeShim.SCRIPT
+        // Предел кандидатов шима — предел моста: разъезд вернул бы молчаливый отброс сообщения.
+        assertTrue(
+            "предел кандидатов refs разошёлся с мостом",
+            script.contains("var REF_MAX_CANDIDATES = " + BridgeProtocol.MAX_REFS + ";"),
+        )
+        assertTrue("в шиме нет предела длины refs", script.contains("var MAX_REFS_LENGTH = 4000;"))
+        assertTrue(
+            "refs не режется по длине готового JSON",
+            script.contains("while (items.length > 1 && text.length > MAX_REFS_LENGTH)"),
+        )
+    }
+
+    @Test
+    fun scriptTracksCompletions() {
+        // Завершения и ошибки чатов других рабочих пространств (пункт 7.54): третий читатель дерева.
+        // Вызов — после живого индекса и готовности таблицы, но до возврата по настройке вопросов.
+        val script = ZcodeShim.SCRIPT
+        assertTrue("в шиме нет trackCompletions", script.contains("function trackCompletions(tree, state)"))
+        assertTrue(
+            "в шиме нет ключа показанных завершений",
+            script.contains("zcodeAgent:seenDone:v1"),
+        )
+        val callAt = script.indexOf("try { trackCompletions(page.tree, state); } catch (e) {}")
+        val allChatsAt = script.indexOf("if (!cfg.allChats) return;")
+        assertTrue(
+            "trackCompletions не вызван до возврата по настройке вопросов",
+            callAt >= 0 && allChatsAt > callAt,
+        )
+        // Собственное завершение не ищет признак фона в индексе: его даёт активность дерева.
+        assertTrue("в шиме нет признака ownCompletion", script.contains("ownCompletion"))
+        val constructor = script.substringAfter("function Notification(title, options) {")
+            .substringBefore("Notification.prototype.close")
+        assertTrue(
+            "конструктор не обходит busyOfCompletion для ownCompletion",
+            constructor.contains("ownCompletion") && constructor.contains("busyOfCompletion(taskTitle)"),
+        )
+        for (counter in listOf("tree_done", "tree_error", "tree_done_no_text")) {
+            assertTrue("в шиме нет счётчика $counter", script.contains("'$counter'"))
+        }
+        val completions = script.substringAfter("function trackCompletions(tree, state)")
+            .substringBefore("function trackPending(tree, state)")
+        // Уже записанная отметка не зовёт вендорский renderTaskHome: проверка стоит до ключа пространства.
+        val markAt = completions.indexOf("if (done.records[id] === mark) continue;")
+        val openKeyAt = completions.indexOf("if (openKey === null) openKey = openWorkspaceKey();")
+        assertTrue("проверка отметки стоит после ключа пространства", markAt in 0 until openKeyAt)
+        // Открытый чат фиксирует текущую отметку: после ухода из него завершение не уведомляет.
+        assertTrue(
+            "открытый чат не фиксирует отметку",
+            completions.contains("var openMark = baselineDoneMark(task);") &&
+                completions.contains("if (openMark && done.records[id] !== openMark)"),
+        )
+        // Текста нет — отметка в хранилище не пишется: событие ждёт перезагрузки с полной таблицей.
+        assertTrue("в шиме нет памяти непостроенного текста", script.contains("var doneNoText = Object.create(null);"))
+        assertTrue(
+            "безымянная задача не исключена",
+            script.contains("typeof body !== 'string' || !body || !name"),
+        )
+        assertTrue(
+            "notifyCompletion не сообщает о показе",
+            completions.contains("shown = notifyCompletion(task, kind)") &&
+                completions.contains("doneNoText[textKey] = true;"),
+        )
+    }
+
+    @Test
+    fun scriptMarksChatRefs() {
+        // Настройка отсылок (7.41): флаг cfg, приём только boolean в configure, включение/выключение — applyRefs.
+        val script = ZcodeShim.SCRIPT
+        assertTrue("в cfg нет chatRefs", script.contains("chatRefs: false"))
+        assertTrue(
+            "configure не принимает chatRefs",
+            script.contains("typeof next.chatRefs === 'boolean') cfg.chatRefs = next.chatRefs;"),
+        )
+        assertTrue("в шиме нет applyRefs", script.contains("applyRefs("))
+        assertTrue(
+            "в шиме нет слоя сообщений таймлайна",
+            script.contains("[data-v4-timeline-message-layer]"),
+        )
+        assertTrue("в шиме нет слоя плашек", script.contains("zcode-agent-refs"))
+        assertTrue("в шиме нет сообщения refs", script.contains("m: 'refs'"))
+    }
+
+    @Test
+    fun scriptHasChatRefLimitsAndCounters() {
+        // Пороги прототипа: название от 16 знаков, идентификатор от 4, реестр 40; счётчики без полей.
+        val script = ZcodeShim.SCRIPT
+        assertTrue("в шиме нет порога названия 16", script.contains("MIN_TITLE = 16"))
+        assertTrue("в шиме нет порога идентификатора 4", script.contains("MIN_ID = 4"))
+        assertTrue("в шиме нет предела 40", script.contains("MAX_ENTRIES = 40"))
+        for (name in listOf("ref_click", "ref_pick", "ref_unavailable")) {
+            assertTrue("в шиме нет счётчика $name", script.contains("k: '$name'"))
         }
     }
 }

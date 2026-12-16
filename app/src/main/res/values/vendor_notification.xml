@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Таблицы уведомлений страницы вендора: заголовки по типам события и префиксы текста «Задача: {title}» — переводы
+  веб-клиента ZCode в десяти локалях 4.2.0 (пять из них есть и в 4.0.0, значения те же). Это не тексты
+  интерфейса, а значения для сверки: пока шим не загрузил таблицу переводов страницы, тип события узнаётся по
+  заголовку побайтно. Тем же запасным путём списки уходят шиму (ZcodeShim.tablesScript): заголовки ввода дают
+  признак вопроса, префиксы — название задачи. Переводить их и править по смыслу нельзя — распознавание сломается;
+  меняются только вслед за бандлом вендора. Поэтому translatable="false": при локализации приложения файл не
+  переводится.
+-->
+<resources>
+    <!-- Локали в каждом массиве в одном порядке: сперва пять локалей 4.0.0 (zh-CN, en-US, ja-JP, ru-RU, ko-KR),
+         затем пять добавленных в 4.2.0 (es-ES, pt-BR, id-ID, hi-IN, tr-TR). -->
+    <string-array name="vendor_titles_task_done" translatable="false">
+        <!-- завершённые задачи, в том числе задачи на время простоя -->
+        <item>任务已完成</item>
+        <item>Task completed</item>
+        <item>タスクが完了しました</item>
+        <item>Задача завершена</item>
+        <item>작업 완료</item>
+        <item>Tarea completada</item>
+        <item>Tarefa concluída</item>
+        <item>Tugas selesai</item>
+        <item>टास्क पूरा हुआ</item>
+        <item>Görev tamamlandı</item>
+        <item>闲时任务已完成</item>
+        <item>Idle-time task finished</item>
+        <item>アイドル時間タスクが終了しました</item>
+        <item>Задача на время простоя завершена</item>
+        <item>유휴 시간 작업 완료</item>
+        <item>Tarea en tiempo inactivo finalizada</item>
+        <item>Tarefa de horário ocioso concluída</item>
+        <item>Tugas waktu senggang selesai</item>
+        <item>खाली समय का टास्क पूरा हुआ</item>
+        <item>Boş zaman görevi tamamlandı</item>
+    </string-array>
+
+    <string-array name="vendor_titles_task_failed" translatable="false">
+        <!-- упавшие задачи, в том числе задачи на время простоя -->
+        <item>任务出错</item>
+        <item>Task error occurred</item>
+        <item>タスクでエラーが発生しました</item>
+        <item>Ошибка в задаче</item>
+        <item>작업 오류가 발생했습니다</item>
+        <item>Se produjo un error en la tarea</item>
+        <item>Ocorreu um erro na tarefa</item>
+        <item>Terjadi kesalahan pada tugas</item>
+        <item>टास्क में गड़बड़ी हुई</item>
+        <item>Görev sırasında hata oluştu</item>
+        <item>闲时任务失败</item>
+        <item>Idle-time task failed</item>
+        <item>アイドル時間タスクが失敗しました</item>
+        <item>Ошибка задачи на время простоя</item>
+        <item>유휴 시간 작업 실패</item>
+        <item>Error en la tarea en tiempo inactivo</item>
+        <item>Falha na tarefa de horário ocioso</item>
+        <item>Tugas waktu senggang gagal</item>
+        <item>खाली समय का टास्क विफल हुआ</item>
+        <item>Boş zaman görevi başarısız oldu</item>
+    </string-array>
+
+    <string-array name="vendor_titles_needs_input" translatable="false">
+        <!-- вопросы, запросы разрешения, ожидание одобрения плана -->
+        <item>需要你的回复</item>
+        <item>Your response is needed</item>
+        <item>回答が必要です</item>
+        <item>Требуется ваш ответ</item>
+        <item>응답이 필요합니다</item>
+        <item>Se necesita tu respuesta</item>
+        <item>Sua resposta é necessária</item>
+        <item>Tanggapan Anda diperlukan</item>
+        <item>आपका जवाब ज़रूरी है</item>
+        <item>Yanıtınız gerekiyor</item>
+        <item>需要你的确认</item>
+        <item>Your confirmation is needed</item>
+        <item>確認が必要です</item>
+        <item>Требуется ваше подтверждение</item>
+        <item>확인이 필요합니다</item>
+        <item>Se necesita tu confirmación</item>
+        <item>Sua confirmação é necessária</item>
+        <item>Konfirmasi Anda diperlukan</item>
+        <item>आपकी पुष्टि ज़रूरी है</item>
+        <item>Onayınız gerekiyor</item>
+        <item>计划等待确认</item>
+        <item>Plan awaiting approval</item>
+        <item>プランの承認待ち</item>
+        <item>План ожидает одобрения</item>
+        <item>계획 승인 대기 중</item>
+        <item>Plan pendiente de aprobación</item>
+        <item>Plano aguardando aprovação</item>
+        <item>Rencana menunggu persetujuan</item>
+        <item>प्लान को मंज़ूरी का इंतज़ार है</item>
+        <item>Plan onay bekliyor</item>
+    </string-array>
+
+    <!-- Префиксы текста «Задача: {title}» — фиксированная часть перевода notification.taskWithTitle. -->
+    <string-array name="vendor_body_prefixes" translatable="false">
+        <item>任务：</item>
+        <item>"Task: "</item>
+        <item>"タスク: "</item>
+        <item>"Задача: "</item>
+        <item>"작업: "</item>
+        <item>"Tarea: "</item>
+        <item>"Tarefa: "</item>
+        <item>"Tugas: "</item>
+        <item>"टास्क: "</item>
+        <item>"Görev: "</item>
+    </string-array>
+</resources>

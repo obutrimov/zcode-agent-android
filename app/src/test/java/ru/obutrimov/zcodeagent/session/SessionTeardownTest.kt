@@ -9,6 +9,8 @@ import org.junit.Test
 import ru.obutrimov.zcodeagent.bridge.BridgeMessage
 import ru.obutrimov.zcodeagent.chat.ActiveChat
 import ru.obutrimov.zcodeagent.chat.ChatHeader
+import ru.obutrimov.zcodeagent.chat.ChatOrder
+import ru.obutrimov.zcodeagent.chat.ChatOrderEntry
 import ru.obutrimov.zcodeagent.chat.ChatRef
 import ru.obutrimov.zcodeagent.chat.ChatState
 import ru.obutrimov.zcodeagent.chat.StatusKind
@@ -25,6 +27,7 @@ class SessionTeardownTest {
     @Before
     fun cleanHolders() {
         ChatState.reset()
+        ChatOrder.reset()
         SessionStats.reset()
         SessionLink.reset()
         PageFailure.reset()
@@ -66,5 +69,15 @@ class SessionTeardownTest {
         assertEquals(ChatHeader(), ChatState.header.value)
         assertTrue("список слежения остался от прежней сессии", ChatState.watched.value.isEmpty())
         assertNull("причина экрана неудачи осталась от прежней сессии", PageFailure.reason.value)
+    }
+
+    @Test
+    fun endOfSessionClearsChatOrder() {
+        // Порядок страницы относится к прежнему подключению: ранги и признаки закрепления не переживают его.
+        ChatOrder.onOrder(listOf(ChatOrderEntry("sess-a", 0, pinned = true)), setOf("sess-a"))
+
+        SessionTeardown.holders()
+
+        assertTrue("порядок чатов остался от прежней сессии", ChatOrder.state.value.isEmpty())
     }
 }

@@ -4,19 +4,17 @@ import android.content.Context
 import android.os.PowerManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.time.LocalDate
 import java.util.Date
+import java.util.Locale
 import ru.obutrimov.zcodeagent.R
 import ru.obutrimov.zcodeagent.session.ExitKind
 import ru.obutrimov.zcodeagent.session.ExitProbe
@@ -24,6 +22,8 @@ import ru.obutrimov.zcodeagent.session.LastExit
 import ru.obutrimov.zcodeagent.session.PhoneSettings
 import ru.obutrimov.zcodeagent.session.RestartCounter
 import ru.obutrimov.zcodeagent.session.SharedPreferencesRestartCountStorage
+import ru.obutrimov.zcodeagent.settings.AppSettings
+import ru.obutrimov.zcodeagent.settings.appLocaleTag
 
 /** Состояние фона для раздела настроек. */
 data class BackgroundStatus(
@@ -35,17 +35,20 @@ data class BackgroundStatus(
 
 /** Кнопки раздела «Фоновая работа» в порядке показа. */
 enum class BackgroundAction(val label: Int) {
-    REQUEST_EXEMPTION(R.string.settings_battery_request),
     BATTERY_SETTINGS(R.string.settings_battery_settings),
     APP_DETAILS(R.string.settings_app_details),
     CLEANER_AUTOSTART(R.string.settings_cleaner_autostart),
     CLEANER_LOCK_CLEANUP(R.string.settings_cleaner_lock_cleanup),
     CLEANER_PROTECTED(R.string.settings_cleaner_protected),
+    REQUEST_EXEMPTION(R.string.menu_battery_optimization),
 }
 
-/** Кнопки, которые раздел показывает при данном состоянии: с очистителем — его экраны, без него — системные. */
+/**
+ * Кнопки, которые раздел показывает при данном состоянии: с очистителем — его экраны, без него — системные.
+ * «Отключить экономию батареи» стоит всегда и последней (пункт 7.23): при выданном исключении открывает
+ * системный список оптимизации, без него — запрашивает исключение.
+ */
 fun backgroundActions(status: BackgroundStatus): List<BackgroundAction> = buildList {
-    if (!status.batteryExempt) add(BackgroundAction.REQUEST_EXEMPTION)
     if (status.cleanerInstalled) {
         add(BackgroundAction.CLEANER_AUTOSTART)
         add(BackgroundAction.CLEANER_LOCK_CLEANUP)
@@ -54,6 +57,7 @@ fun backgroundActions(status: BackgroundStatus): List<BackgroundAction> = buildL
         add(BackgroundAction.BATTERY_SETTINGS)
         add(BackgroundAction.APP_DETAILS)
     }
+    add(BackgroundAction.REQUEST_EXEMPTION)
 }
 
 /** Состояние фона из системы: читается при каждом показе раздела, чтобы быть свежим. */
@@ -68,12 +72,18 @@ fun readBackgroundStatus(context: Context): BackgroundStatus = BackgroundStatus(
 
 /** Раздел «Фоновая работа»: экономия энергии, последнее завершение процесса и кнопки системных экранов. */
 @Composable
-fun BackgroundSection(status: BackgroundStatus, onOpen: (BackgroundAction) -> Unit) {
+fun BackgroundSection(
+    status: BackgroundStatus,
+    settings: AppSettings,
+    onOpen: (BackgroundAction) -> Unit,
+) {
     val lastExit = status.lastExit
     val actions = backgroundActions(status)
     val exitName = stringResource(exitText(lastExit?.kind))
+    val configuration = LocalConfiguration.current
+    val tag = appLocaleTag(settings.appLanguage, configuration.locales.toLanguageTags().split(","))
     val time = lastExit?.timestampMs?.let {
-        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))
+        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.forLanguageTag(tag)).format(Date(it))
     }
     val exitLine = if (lastExit != null && time != null) {
         stringResource(R.string.settings_last_exit_at, exitName, time)
@@ -87,24 +97,16 @@ fun BackgroundSection(status: BackgroundStatus, onOpen: (BackgroundAction) -> Un
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(
-                    if (status.batteryExempt) {
-                        R.string.settings_battery_exempt_yes
-                    } else {
-                        R.string.settings_battery_exempt_no
-                    },
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            if (BackgroundAction.REQUEST_EXEMPTION in actions) {
-                TextButton(onClick = { onOpen(BackgroundAction.REQUEST_EXEMPTION) }) {
-                    Text(stringResource(BackgroundAction.REQUEST_EXEMPTION.label))
-                }
-            }
-        }
+        Text(
+            text = stringResource(
+                if (status.batteryExempt) {
+                    R.string.settings_battery_exempt_yes
+                } else {
+                    R.string.settings_battery_exempt_no
+                },
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+        )
         Text(text = exitLine, style = MaterialTheme.typography.bodyMedium)
         if (lastExit?.kind == ExitKind.CLEANER_KILL) {
             Text(
@@ -124,10 +126,8 @@ fun BackgroundSection(status: BackgroundStatus, onOpen: (BackgroundAction) -> Un
             )
         }
         actions.forEach { action ->
-            if (action != BackgroundAction.REQUEST_EXEMPTION) {
-                TextButton(onClick = { onOpen(action) }) {
-                    Text(stringResource(action.label))
-                }
+            TextButton(onClick = { onOpen(action) }) {
+                Text(stringResource(action.label))
             }
         }
     }

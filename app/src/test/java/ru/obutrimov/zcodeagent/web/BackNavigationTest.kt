@@ -110,4 +110,24 @@ class BackNavigationTest {
         val action = backAction(splashShown = true, screen = BackScreen.PAGE, link = null, scanner = ScannerState.DENIED)
         assertEquals(BackAction.SWALLOW, action)
     }
+
+    @Test
+    fun approvingSplashSwallowsBackBeforeScanner() {
+        for (scanner in listOf(ScannerState.CLOSED, ScannerState.OPEN, ScannerState.DENIED, ScannerState.UNAVAILABLE)) {
+            for (screen in listOf(BackScreen.PAGE, BackScreen.LINK_INPUT, BackScreen.LOADING)) {
+                val action = backAction(
+                    splashShown = false,
+                    screen = screen,
+                    link = null,
+                    scanner = scanner,
+                    approvingShown = true,
+                )
+                assertEquals(
+                    "на экране $screen при сканере $scanner «Назад» прошёл сквозь заставку автоодобрения",
+                    BackAction.SWALLOW,
+                    action,
+                )
+            }
+        }
+    }
 }

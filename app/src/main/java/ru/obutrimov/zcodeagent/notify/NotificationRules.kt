@@ -14,6 +14,10 @@ data class IncomingNotification(
     val id: String? = null,
     /** Название задачи от шима; null — шим его не распознал, текст разбирается по префиксам. */
     val taskTitle: String? = null,
+    /** Идентификатор сессии чата — связь уведомления с чатом; null — шим сессию не знает. */
+    val sessionId: String? = null,
+    /** У завершённой задачи есть фоновая работа — «Новое сообщение в чате» вместо «Задача завершена». */
+    val backgroundWork: Boolean = false,
 )
 
 /** Причина, по которой событие не показывается. */
@@ -57,9 +61,11 @@ object DedupMemory {
 /** Правила показа уведомлений. */
 object NotificationRules {
 
-    /** Ключ дедупликации: тег, заголовок и текст события с длинами — границы полей не спутать с содержимым. */
+    /** Ключ дедупликации: тег, заголовок, текст и признак фоновой работы с длинами — «Новое сообщение в
+     * чате» не повтор «Задачи завершена», границы полей не спутать с содержимым. */
     fun dedupKey(input: IncomingNotification): String =
-        listOf(input.tag, input.title, input.body).joinToString("") { "${it.length}:$it" }
+        listOf(input.tag, input.title, input.body, if (input.backgroundWork) "1" else "")
+            .joinToString("") { "${it.length}:$it" }
 
     /**
      * Решение по порядку: дедупликация, подавление в активном приложении, открытый чат.
@@ -100,7 +106,6 @@ object NotificationRules {
         NotificationKind.TASK_FAILED -> settings.skipOpenChatFailed
         NotificationKind.NEEDS_INPUT -> settings.skipOpenChatInput
         NotificationKind.ATTENTION -> false
-        NotificationKind.LINK_LOST -> false
     }
 }
 

@@ -1,10 +1,18 @@
 package ru.obutrimov.zcodeagent.notify
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class NotificationKindTest {
+
+    @Before
+    fun installVendorTables() {
+        VendorNotificationResources.install()
+    }
 
     private val vendorTitles = mapOf(
         // завершённые задачи, в том числе off-peak
@@ -45,13 +53,60 @@ class NotificationKindTest {
         "プランの承認待ち" to NotificationKind.NEEDS_INPUT,
         "План ожидает одобрения" to NotificationKind.NEEDS_INPUT,
         "계획 승인 대기 중" to NotificationKind.NEEDS_INPUT,
+        // локали, добавленные в 4.2.0: испанский, португальский, индонезийский, хинди, турецкий
+        "Tarea completada" to NotificationKind.TASK_DONE,
+        "Tarefa concluída" to NotificationKind.TASK_DONE,
+        "Tugas selesai" to NotificationKind.TASK_DONE,
+        "टास्क पूरा हुआ" to NotificationKind.TASK_DONE,
+        "Görev tamamlandı" to NotificationKind.TASK_DONE,
+        "Tarea en tiempo inactivo finalizada" to NotificationKind.TASK_DONE,
+        "Tarefa de horário ocioso concluída" to NotificationKind.TASK_DONE,
+        "Tugas waktu senggang selesai" to NotificationKind.TASK_DONE,
+        "खाली समय का टास्क पूरा हुआ" to NotificationKind.TASK_DONE,
+        "Boş zaman görevi tamamlandı" to NotificationKind.TASK_DONE,
+        "Se produjo un error en la tarea" to NotificationKind.TASK_FAILED,
+        "Ocorreu um erro na tarefa" to NotificationKind.TASK_FAILED,
+        "Terjadi kesalahan pada tugas" to NotificationKind.TASK_FAILED,
+        "टास्क में गड़बड़ी हुई" to NotificationKind.TASK_FAILED,
+        "Görev sırasında hata oluştu" to NotificationKind.TASK_FAILED,
+        "Error en la tarea en tiempo inactivo" to NotificationKind.TASK_FAILED,
+        "Falha na tarefa de horário ocioso" to NotificationKind.TASK_FAILED,
+        "Tugas waktu senggang gagal" to NotificationKind.TASK_FAILED,
+        "खाली समय का टास्क विफल हुआ" to NotificationKind.TASK_FAILED,
+        "Boş zaman görevi başarısız oldu" to NotificationKind.TASK_FAILED,
+        "Se necesita tu respuesta" to NotificationKind.NEEDS_INPUT,
+        "Sua resposta é necessária" to NotificationKind.NEEDS_INPUT,
+        "Tanggapan Anda diperlukan" to NotificationKind.NEEDS_INPUT,
+        "आपका जवाब ज़रूरी है" to NotificationKind.NEEDS_INPUT,
+        "Yanıtınız gerekiyor" to NotificationKind.NEEDS_INPUT,
+        "Se necesita tu confirmación" to NotificationKind.NEEDS_INPUT,
+        "Sua confirmação é necessária" to NotificationKind.NEEDS_INPUT,
+        "Konfirmasi Anda diperlukan" to NotificationKind.NEEDS_INPUT,
+        "आपकी पुष्टि ज़रूरी है" to NotificationKind.NEEDS_INPUT,
+        "Onayınız gerekiyor" to NotificationKind.NEEDS_INPUT,
+        "Plan pendiente de aprobación" to NotificationKind.NEEDS_INPUT,
+        "Plano aguardando aprovação" to NotificationKind.NEEDS_INPUT,
+        "Rencana menunggu persetujuan" to NotificationKind.NEEDS_INPUT,
+        "प्लान को मंज़ूरी का इंतज़ार है" to NotificationKind.NEEDS_INPUT,
+        "Plan onay bekliyor" to NotificationKind.NEEDS_INPUT,
     )
 
-    private val bodyPrefixes = listOf("任务：", "Task: ", "タスク: ", "Задача: ", "작업: ")
+    private val bodyPrefixes = listOf(
+        "任务：",
+        "Task: ",
+        "タスク: ",
+        "Задача: ",
+        "작업: ",
+        "Tarea: ",
+        "Tarefa: ",
+        "Tugas: ",
+        "टास्क: ",
+        "Görev: ",
+    )
 
     @Test
     fun everyVendorTitleClassifies() {
-        assertEquals("таблица брифа содержит 35 строк", 35, vendorTitles.size)
+        assertEquals("70 заголовков: пять локалей 4.0.0 и пять локалей 4.2.0", 70, vendorTitles.size)
         for ((title, kind) in vendorTitles) {
             assertEquals("заголовок «$title»", kind, classifyNotification(title))
         }
@@ -107,5 +162,55 @@ class NotificationKindTest {
     @Test
     fun attentionBodyFallsBackToTitle() {
         assertEquals("Заголовок", attentionBody("Заголовок", ""))
+    }
+
+    @Test
+    fun collapsedLineIsTheFirstTextLine() {
+        // Уведомление о вопросе: название чата, под ним запрос — свёрнутое показывает название.
+        assertEquals("Отчёт", collapsedLine("Отчёт\nЗапустить: npm test"))
+        // Однострочный текст («Задача завершена», «Ошибка в задаче») — как есть.
+        assertEquals("Задача: Отчёт", collapsedLine("Задача: Отчёт"))
+        // Пустая первая строка — весь текст, как раньше.
+        assertEquals("\nЗапустить: npm test", collapsedLine("\nЗапустить: npm test"))
+        assertEquals("", collapsedLine(""))
+    }
+
+    @Test
+    fun chatMessageMarksDoneWithBackgroundWork() {
+        // «Новое сообщение в чате» — только завершение с признаком: вопрос и ошибка признака не несут.
+        assertTrue(isChatMessage(NotificationKind.TASK_DONE, backgroundWork = true))
+        assertFalse(isChatMessage(NotificationKind.TASK_DONE, backgroundWork = false))
+        assertFalse(isChatMessage(NotificationKind.NEEDS_INPUT, backgroundWork = true))
+        assertFalse(isChatMessage(NotificationKind.TASK_FAILED, backgroundWork = true))
+    }
+
+    @Test
+    fun eventTextNamesDoneAndFailedChats() {
+        // Текст завершения и ошибки — название чата; без названия — текст страницы; вопрос не меняется (7.43).
+        assertEquals("Отчёт", eventText(NotificationKind.TASK_DONE, "Отчёт", "Задача: Отчёт"))
+        assertEquals("Отчёт", eventText(NotificationKind.TASK_FAILED, "Отчёт", "Задача: Отчёт"))
+        assertEquals("Задача: Отчёт", eventText(NotificationKind.TASK_DONE, null, "Задача: Отчёт"))
+        assertEquals("Вопрос", eventText(NotificationKind.NEEDS_INPUT, "Отчёт", "Вопрос"))
+    }
+
+    @Test
+    fun mergeTypeDistinguishesChatMessages() {
+        // Тип объединения (7.36) различает «Новое сообщение в чате» и «Задача завершена» одного чата.
+        assertEquals(
+            "notification.completed:bg",
+            mergeType(NotificationKind.TASK_DONE, "notification.completed", "Задача завершена", backgroundWork = true),
+        )
+        assertEquals(
+            "notification.completed",
+            mergeType(NotificationKind.TASK_DONE, "notification.completed", "Задача завершена", backgroundWork = false),
+        )
+        assertEquals(
+            "notification.completed",
+            mergeType(NotificationKind.NEEDS_INPUT, "notification.completed", "Задача завершена", backgroundWork = true),
+        )
+        assertEquals(
+            "Задача завершена:bg",
+            mergeType(NotificationKind.TASK_DONE, null, "Задача завершена", backgroundWork = true),
+        )
     }
 }

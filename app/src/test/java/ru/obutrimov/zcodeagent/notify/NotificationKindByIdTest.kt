@@ -1,9 +1,15 @@
 package ru.obutrimov.zcodeagent.notify
 
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Test
 
 class NotificationKindByIdTest {
+
+    @Before
+    fun installVendorTables() {
+        VendorNotificationResources.install()
+    }
 
     /** Ключи таблицы переводов страницы, попадающие в заголовок уведомления, и тип события. */
     private val idKinds = mapOf(
@@ -29,18 +35,18 @@ class NotificationKindByIdTest {
     }
 
     @Test
-    fun titlesMissingFromTitleKindsClassifyById() {
+    fun newLocaleTitlesClassifyByTitleAndId() {
+        // Заголовки локалей, добавленных в 4.2.0, узнаются и по заголовку: таблица в ресурсах держит все десять.
         val newLocaleTitles = listOf(
             "Görev tamamlandı" to "notification.completed",
             "Se necesita tu respuesta" to "notification.inputRequired",
+            "Sua confirmação é necessária" to "notification.permissionRequired",
+            "Error en la tarea en tiempo inactivo" to "offPeak.notify.failed.title",
+            "Plan onay bekliyor" to "notification.planApprovalRequired",
         )
         for ((title, id) in newLocaleTitles) {
-            assertEquals(
-                "заголовок «$title» теперь есть в TITLE_KINDS: тест перестал проверять путь по id",
-                NotificationKind.ATTENTION,
-                classifyNotification(title),
-            )
-            assertEquals("заголовок «$title»", idKinds.getValue(id), classifyNotification(id, title))
+            assertEquals("заголовок «$title»", idKinds.getValue(id), classifyNotification(title))
+            assertEquals("id «$id»", idKinds.getValue(id), classifyNotification(id, title))
         }
     }
 
@@ -56,7 +62,8 @@ class NotificationKindByIdTest {
             "Task completed" to NotificationKind.TASK_DONE,
             "Task error occurred" to NotificationKind.TASK_FAILED,
             "Your response is needed" to NotificationKind.NEEDS_INPUT,
-            "Görev tamamlandı" to NotificationKind.ATTENTION,
+            "Görev tamamlandı" to NotificationKind.TASK_DONE,
+            "Соединение восстановлено" to NotificationKind.ATTENTION,
             "" to NotificationKind.ATTENTION,
         )
         for (id in listOf<String?>(null, "notification.somethingNew")) {

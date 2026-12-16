@@ -1,5 +1,6 @@
 package ru.obutrimov.zcodeagent.web
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,7 +45,10 @@ import androidx.core.net.toUri
 import ru.obutrimov.zcodeagent.R
 import ru.obutrimov.zcodeagent.chat.ChatHeader
 import ru.obutrimov.zcodeagent.chat.ActiveChat
+import ru.obutrimov.zcodeagent.chat.ChatOrder
 import ru.obutrimov.zcodeagent.chat.ChatRef
+import ru.obutrimov.zcodeagent.chat.ChatState
+import ru.obutrimov.zcodeagent.chat.PageProject
 import ru.obutrimov.zcodeagent.contract.ZcodeContract
 import ru.obutrimov.zcodeagent.diag.maskSid
 import ru.obutrimov.zcodeagent.icons.PageAssets
@@ -55,7 +59,8 @@ import ru.obutrimov.zcodeagent.settings.AppSettings
  * Оболочка экрана: TopAppBar с меню, содержимое по [state], инсеты через Scaffold.
  * Настройки показываются диалогом из меню, каждое изменение сразу уходит в [onSettingsChange].
  * На принятой странице перед «Ещё» стоят кнопки чатов по [chat]: активные чаты, предыдущий чат, звезда
- * избранного, список избранного. Значки для строк списков — из [assets]: активному чату телефон, состоянию —
+ * избранного, список избранного — какие из них стоят, решают настройки показа кнопок шапки ([chatButtons]).
+ * Значки для строк списков — из [assets]: активному чату телефон, состоянию —
  * его значок. Цвета и размеры текста списков — из стиля страницы [page], когда она его прислала; до того — тема
  * приложения.
  * Сканер QR-кода ссылки — наложение по [scanner]; годная ссылка уходит в [onScanned].
@@ -72,12 +77,12 @@ fun MainScreen(
     onChangeLink: () -> Unit,
     onReload: () -> Unit,
     onDisconnect: () -> Unit,
-    onRequestBatteryExemption: () -> Unit,
     settings: AppSettings = AppSettings(),
     onSettingsChange: (AppSettings) -> Unit = {},
     background: BackgroundStatus = BackgroundStatus(),
     onOpenBackgroundAction: (BackgroundAction) -> Unit = {},
     modifier: Modifier = Modifier,
+    dialogs: ChatDialogs = remember { ChatDialogs() },
     chat: ChatHeader = ChatHeader(),
     onPreviousChat: () -> Unit = {},
     onToggleFavorite: () -> Unit = {},
@@ -85,6 +90,8 @@ fun MainScreen(
     onRemoveFavorite: (ChatRef) -> Unit = {},
     active: List<ActiveChat> = emptyList(),
     onPickActiveChat: (ChatRef) -> Unit = {},
+    onPickReference: (ChatRef) -> Unit = {},
+    projects: List<PageProject> = emptyList(),
     assets: PageAssets = PageAssets(),
     page: PageStyle? = null,
     scanner: ScannerState = ScannerState.CLOSED,
@@ -98,12 +105,19 @@ fun MainScreen(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
-    // Диалоги чатов открыты только на принятой странице: с уходом страницы закрываются (ChatDialogs).
-    val dialogs = remember { ChatDialogs() }
     // Диалог компонуется только на принятой странице: эффект закрывает его с уходом страницы, но позже композиции.
     val shown by dialogs.shown.collectAsState()
+    // Ранги порядка страницы — из сообщения order шима; список активных уже упорядочен сообщением status.
+    val orders by ChatOrder.state.collectAsState()
+    // Кандидаты отсылки при нескольких совпадениях: непустой список открывает диалог выбора.
+    val references by ChatState.references.collectAsState()
     val dialog = if (state is ScreenState.Content) shown else null
+    // Строка автоодобрения — поверх страницы, без перехвата касаний: «Назад» и работа со страницей прежние.
+    val approvedNotice by ApprovedNoticeState.text.collectAsState()
     LaunchedEffect(state) { dialogs.onPage(state) }
+    LaunchedEffect(references) {
+        if (references.isNotEmpty()) dialogs.show(ChatDialog.REFS)
+    }
 
     Scaffold(
         modifier = modifier,
@@ -119,10 +133,12 @@ fun MainScreen(
                 },
                 expandedHeight = 40.dp,
                 actions = {
-                    // Кнопки чатов имеют смысл только на принятой странице с шимом.
+                    // Кнопки чатов имеют смысл только на принятой странице с шимом; какие из них стоят — решают
+                    // настройки показа кнопок шапки.
                     if (state is ScreenState.Content) {
                         // Пока показан сканер, кнопки чатов выключены — как меню шапки.
                         ChatActions(
+                            buttons = chatButtons(settings),
                             chat = chat,
                             enabled = scanner == ScannerState.CLOSED,
                             onOpenActive = { dialogs.show(ChatDialog.ACTIVE) },
@@ -169,14 +185,6 @@ fun MainScreen(
                                 onDisconnect()
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.menu_battery_optimization)) },
-                            enabled = state !is ScreenState.Loading,
-                            onClick = {
-                                menuExpanded = false
-                                onRequestBatteryExemption()
-                            },
-                        )
                     }
                 },
             )
@@ -190,6 +198,19 @@ fun MainScreen(
             // WebView живёт в композиции постоянно: пересоздание узла AndroidView
             // выкидывало бы единственный инстанс из иерархии View.
             WebViewContainer(Modifier.fillMaxSize())
+            val approved = approvedNotice
+            if (state is ScreenState.Content && approved != null) {
+                Text(
+                    text = approved,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 24.dp)
+                        .background(MaterialTheme.colorScheme.inverseSurface, MaterialTheme.shapes.small)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.inverseOnSurface,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             when (state) {
                 is ScreenState.LinkInput -> Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -237,6 +258,7 @@ fun MainScreen(
                     onClose = { showSettings = false },
                     background = background,
                     onOpenBackgroundAction = onOpenBackgroundAction,
+                    projects = projects,
                 )
             }
             when (dialog) {
@@ -246,6 +268,13 @@ fun MainScreen(
                     assets = assets,
                     statuses = active,
                     page = page,
+                    autoScrollTitles = settings.autoScrollTitles,
+                    titleScrollSpeed = settings.titleScrollSpeed,
+                    backgroundIcon = settings.backgroundIcon,
+                    showStatusMiniature = settings.showStatusMiniature,
+                    favoritesTree = settings.favoritesTree,
+                    pinnedGlobal = settings.pinnedChatsGlobal,
+                    orders = orders,
                     onPick = { ref ->
                         dialogs.hide()
                         onPickFavorite(ref)
@@ -258,11 +287,37 @@ fun MainScreen(
                     current = chat.current,
                     assets = assets,
                     page = page,
+                    autoScrollTitles = settings.autoScrollTitles,
+                    titleScrollSpeed = settings.titleScrollSpeed,
+                    backgroundIcon = settings.backgroundIcon,
+                    showStatusMiniature = settings.showStatusMiniature,
+                    pinnedGlobal = settings.pinnedChatsGlobal,
+                    orders = orders,
                     onPick = { ref ->
                         dialogs.hide()
                         onPickActiveChat(ref)
                     },
                     onClose = { dialogs.hide() },
+                )
+                ChatDialog.REFS -> RefPickerDialog(
+                    refs = references,
+                    current = chat.current,
+                    active = active,
+                    assets = assets,
+                    page = page,
+                    autoScrollTitles = settings.autoScrollTitles,
+                    titleScrollSpeed = settings.titleScrollSpeed,
+                    backgroundIcon = settings.backgroundIcon,
+                    showStatusMiniature = settings.showStatusMiniature,
+                    onPick = { ref ->
+                        ChatState.clearRefs()
+                        dialogs.hide()
+                        onPickReference(ref)
+                    },
+                    onClose = {
+                        ChatState.clearRefs()
+                        dialogs.hide()
+                    },
                 )
                 null -> Unit
             }

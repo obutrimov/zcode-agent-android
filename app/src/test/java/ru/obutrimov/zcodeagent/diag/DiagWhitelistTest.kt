@@ -169,8 +169,12 @@ class DiagWhitelistTest {
 
 
     @Test
-    fun linkStateAllowsOnlyOn() {
-        assertEquals("у link_state единственное поле on — без текста страницы", setOf("on"), Diag.allowedFields["link_state"])
+    fun linkStateAllowsOnAndState() {
+        assertEquals(
+            "у link_state поля on и state — имя состояния транспорта из списка, без текста страницы",
+            setOf("on", "state"),
+            Diag.allowedFields["link_state"],
+        )
     }
 
     @Test
@@ -179,11 +183,20 @@ class DiagWhitelistTest {
     }
 
     @Test
-    fun linkShortReturnAllowsNoFields() {
+    fun linkRestoredAllowsNoFields() {
         assertEquals(
-            "у link_short_return нет полей — событие только фиксирует неудавшийся возврат",
+            "у link_restored нет полей — событие только фиксирует объявленное звуком восстановление",
             emptySet<String>(),
-            Diag.allowedFields["link_short_return"],
+            Diag.allowedFields["link_restored"],
+        )
+    }
+
+    @Test
+    fun noticeRestoredAllowsNoFields() {
+        assertEquals(
+            "у notice_restored нет полей — событие только фиксирует возврат смахнутого уведомления",
+            emptySet<String>(),
+            Diag.allowedFields["notice_restored"],
         )
     }
 
@@ -207,6 +220,48 @@ class DiagWhitelistTest {
             "у page_failure единственное поле reason — имя причины без текста страницы",
             setOf("reason"),
             Diag.allowedFields["page_failure"],
+        )
+    }
+
+
+    @Test
+    fun autoApproveEventAllowsKindAndElsewhere() {
+        assertEquals(
+            "у auto_approve только kind и elsewhere — без названий, ключей и идентификаторов",
+            setOf("kind", "elsewhere"),
+            Diag.allowedFields["auto_approve"],
+        )
+    }
+
+    @Test
+    fun autoApproveSwitchAllowsOnlyFlag() {
+        assertEquals(
+            "у auto_approve_switch единственное поле on",
+            setOf("on"),
+            Diag.allowedFields["auto_approve_switch"],
+        )
+    }
+
+    @Test
+    fun noticeCountEventsAllowOnlyNumber() {
+        // Снятие и объединение уведомлений: только число — без названий чатов и текста уведомлений.
+        assertEquals(setOf("n"), Diag.allowedFields["notify_cleared"])
+        assertEquals(setOf("n"), Diag.allowedFields["notify_merged"])
+    }
+
+    @Test
+    fun artifactEventsAllowOnlyOutcomeFields() {
+        // Открытие артефакта: только вид и причина отказа — без имён файлов и содержимого.
+        assertEquals(setOf("kind"), Diag.allowedFields["artifact_opened"])
+        assertEquals(setOf("reason"), Diag.allowedFields["artifact_open_failed"])
+    }
+
+    @Test
+    fun fileChooserAllowsOnlyResultAndCount() {
+        assertEquals(
+            "у file_chooser только result и count — без имён, адресов, типов и размеров",
+            setOf("result", "count"),
+            Diag.allowedFields["file_chooser"],
         )
     }
 }

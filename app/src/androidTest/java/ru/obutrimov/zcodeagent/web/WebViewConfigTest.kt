@@ -14,6 +14,7 @@ import org.junit.Assume
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import ru.obutrimov.zcodeagent.settings.SessionSettings
 
 /**
  * Проверяет фактические значения настроек, которые выставляет
@@ -48,6 +49,8 @@ class WebViewConfigTest {
         val allowContentAccess: Boolean,
         val allowFileAccessFromFileURLs: Boolean,
         val allowUniversalAccessFromFileURLs: Boolean,
+        val builtInZoomControls: Boolean,
+        val displayZoomControls: Boolean,
         val userAgent: String,
         val defaultUserAgent: String,
     )
@@ -88,6 +91,29 @@ class WebViewConfigTest {
         assertFalse("allowContentAccess", actual.allowContentAccess)
         assertFalse("allowFileAccessFromFileURLs", actual.allowFileAccessFromFileURLs)
         assertFalse("allowUniversalAccessFromFileURLs", actual.allowUniversalAccessFromFileURLs)
+        assertEquals(
+            "builtInZoomControls",
+            SessionSettings.current?.pinchZoom == true,
+            actual.builtInZoomControls,
+        )
+        assertFalse("displayZoomControls", actual.displayZoomControls)
+    }
+
+    @Test
+    fun pinchZoomControlsFollowSetting() {
+        instrumentation.runOnMainSync {
+            applyCommonSettings(webView, pinchZoom = true)
+        }
+        var actual = snapshot()
+        assertTrue("builtInZoomControls", actual.builtInZoomControls)
+        assertFalse("displayZoomControls", actual.displayZoomControls)
+
+        instrumentation.runOnMainSync {
+            applyCommonSettings(webView, pinchZoom = false)
+        }
+        actual = snapshot()
+        assertFalse("builtInZoomControls", actual.builtInZoomControls)
+        assertFalse("displayZoomControls", actual.displayZoomControls)
     }
 
     /**
@@ -235,6 +261,8 @@ class WebViewConfigTest {
                 allowContentAccess = settings.allowContentAccess,
                 allowFileAccessFromFileURLs = settings.allowFileAccessFromFileURLs,
                 allowUniversalAccessFromFileURLs = settings.allowUniversalAccessFromFileURLs,
+                builtInZoomControls = settings.builtInZoomControls,
+                displayZoomControls = settings.displayZoomControls,
                 userAgent = settings.userAgentString,
                 defaultUserAgent = WebSettings.getDefaultUserAgent(context),
             )

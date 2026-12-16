@@ -7,28 +7,35 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.time.LocalDate
+import ru.obutrimov.zcodeagent.chat.ChatState
 import ru.obutrimov.zcodeagent.diag.Diag
 import ru.obutrimov.zcodeagent.notify.AppVisibility
-import ru.obutrimov.zcodeagent.notify.EventNotifier
-import ru.obutrimov.zcodeagent.notify.LinkAlertTracker
+import ru.obutrimov.zcodeagent.notify.EventChannels
+import ru.obutrimov.zcodeagent.notify.LinkAlert
+import ru.obutrimov.zcodeagent.notify.LinkAnnouncement
 import ru.obutrimov.zcodeagent.notify.LinkWatch
 import ru.obutrimov.zcodeagent.notify.LinkPhase
+import ru.obutrimov.zcodeagent.notify.NoticeRestore
 import ru.obutrimov.zcodeagent.notify.SessionLink
 import ru.obutrimov.zcodeagent.notify.SessionNumbers
 import ru.obutrimov.zcodeagent.notify.SessionNotification
 import ru.obutrimov.zcodeagent.notify.SessionStats
+import ru.obutrimov.zcodeagent.notify.sessionNotificationSilent
 import ru.obutrimov.zcodeagent.session.AfterDeathRestore
 import ru.obutrimov.zcodeagent.session.BackgroundSession
 import ru.obutrimov.zcodeagent.session.DataStoreSessionStore
@@ -40,8 +47,10 @@ import ru.obutrimov.zcodeagent.session.RestoreDecision
 import ru.obutrimov.zcodeagent.session.SessionStore
 import ru.obutrimov.zcodeagent.session.SharedPreferencesRestartCountStorage
 import ru.obutrimov.zcodeagent.session.SharedPreferencesRestartStorage
+import ru.obutrimov.zcodeagent.settings.AppLanguage
 import ru.obutrimov.zcodeagent.settings.AppSettings
 import ru.obutrimov.zcodeagent.settings.SessionNotice
+import ru.obutrimov.zcodeagent.settings.appLocaleTag
 import ru.obutrimov.zcodeagent.settings.SessionSettings
 import ru.obutrimov.zcodeagent.web.WebViewHolder
 
@@ -60,15 +69,18 @@ class SessionService : Service() {
             keepAwake.retake()
             Diag.event("wake_retake", emptyMap())
         })
+    private val linkAnnouncement by lazy { LinkAnnouncement(this) }
     private var screenOffRegistered = false
     private var settingsJob: Job? = null
     private var restartJob: Job? = null
     private var statsJob: Job? = null
     private var linkJob: Job? = null
     private var linkWatch: LinkWatch? = null
-    private var linkAlerts: LinkAlertTracker? = null
     private var linkPhase = LinkPhase.UP
     private var postedNotice: SessionNotice? = null
+    private var postedLanguage: AppLanguage? = null
+    private var postedLocaleTag: String? = null
+    private var noticeRestore: NoticeRestore? = null
     private var startLogged = false
     private var isForegroundStarted = false
 
@@ -84,6 +96,15 @@ class SessionService : Service() {
     override fun onCreate() {
         super.onCreate()
         SessionNotification.createChannels(this)
+        // Отдельное уведомление о потере соединения снято: обновлённая поверх прежней сборка убирает его строку
+        // и каналы.
+        EventChannels.dropLinkLost(this)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // «Как в системе»: настройка прежняя, но после смены локали язык ресурсов другой.
+        applyLanguage()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -147,7 +168,8 @@ class SessionService : Service() {
      * а первая инициализация хранилища может ждать его сама — коллектором Activity.
      */
     private fun restartAfterDeath() {
-        startForegroundSession()
+        // Строку уведомления прежнего процесса система снимает: объявленная им потеря читается из хранилища.
+        startForegroundSession(kept = linkAnnouncement.announced)
         restartJob = scope.launch {
             val plan = AfterDeathRestore(
                 store = store,
@@ -191,14 +213,22 @@ class SessionService : Service() {
         stopSelf()
     }
 
-    private fun startForegroundSession() {
+    /**
+     * @param kept потеря соединения уже объявлена звуком прежним процессом: строка сразу говорит о ней,
+     * нового объявления не будет.
+     */
+    private fun startForegroundSession(kept: Boolean = false) {
+        if (kept) linkPhase = LinkPhase.DOWN
+        // В хранилище — текущее значение слежения: явный старт сессии не наследует объявление прежнего процесса.
+        linkAnnouncement.announced = if (isForegroundStarted) linkWatch?.announced?.value == true else kept
         startForegroundWithType()
         isForegroundStarted = true
         observeSettings()
         observeStats()
-        observeLink()
+        observeLink(kept)
         applyWakeLock()
         registerScreenOff()
+        observeRestore()
     }
 
     /** Приёмник живёт, пока сервис передний: гашение экрана вне сессии замок не возвращает. */
@@ -218,21 +248,30 @@ class SessionService : Service() {
         keepAwake.release()
         stopForeground(STOP_FOREGROUND_REMOVE)
         isForegroundStarted = false
-        // Слежение за соединением и его уведомление живут, пока сервис передний.
+        // Возврат смахнутого уведомления живёт, пока сервис передний.
+        noticeRestore?.stop()
+        noticeRestore = null
+        // Слежение за соединением живёт, пока сервис передний; объявленная им потеря забывается.
         linkJob?.cancel()
         linkJob = null
         linkWatch?.close()
         linkWatch = null
         linkPhase = LinkPhase.UP
-        linkAlerts?.clear()
-        linkAlerts = null
+        linkAnnouncement.announced = false
     }
 
-    private fun startForegroundWithType() {
+    private fun startForegroundWithType(silent: Boolean? = null) {
         val id = SessionNotification.NOTIFICATION_ID
         val notice = currentNotice()
-        val notification = SessionNotification.build(this, notice = notice, phase = linkPhase)
+        val notification = SessionNotification.build(
+            this,
+            notice = notice,
+            phase = linkPhase,
+            silent = silent ?: notice.silent,
+        )
         postedNotice = notice
+        postedLanguage = currentLanguage()
+        postedLocaleTag = currentLocaleTag()
         when (selectFgsType(Build.VERSION.SDK_INT)) {
             FgsType.NONE -> startForeground(id, notification)
             FgsType.DATA_SYNC -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -244,64 +283,140 @@ class SessionService : Service() {
         }
     }
 
-    /** Числа уведомления сессии следуют сообщениям шима, пока сервис передний. */
+    /** Числа и список активных чатов уведомления сессии следуют сообщениям шима, пока сервис передний. */
     private fun observeStats() {
         if (statsJob != null) return
         statsJob = scope.launch {
-            // Текущее значение уже в уведомлении: обновлять нужно только при изменении.
-            SessionStats.state.drop(1).collect { numbers ->
-                refreshSession(numbers)
-            }
+            // Текущие значения уже в уведомлении: обновлять нужно только при изменении.
+            combine(SessionStats.state, ChatState.active) { _, _ -> Unit }
+                .drop(1)
+                .collect { refreshSession(SessionStats.state.value) }
         }
     }
 
-    private fun refreshSession(numbers: SessionNumbers) {
+    /** [alert] — публикация со звуком: объявленная потеря и восстановление; прочие обновления беззвучны. */
+    private fun refreshSession(numbers: SessionNumbers, alert: Boolean = false) {
         if (isForegroundStarted) {
-            SessionNotification.refresh(this@SessionService, numbers, postedNotice ?: SessionNotice.QUIET, linkPhase)
+            SessionNotification.refresh(
+                this@SessionService,
+                numbers,
+                postedNotice ?: SessionNotice.QUIET,
+                linkPhase,
+                restore = restoreEnabled(),
+                alert = alert,
+            )
         }
     }
 
-    /** Соединение страницы: текст уведомления сессии и отдельное уведомление о потере в фоне. */
-    private fun observeLink() {
+    /**
+     * Соединение страницы: фаза ведёт текст уведомления сессии, объявленная потеря и восстановление — его звук.
+     *
+     * @param kept потеря уже объявлена прежним процессом.
+     */
+    private fun observeLink(kept: Boolean) {
         if (linkJob != null) return
-        // Уведомление, пережившее смерть процесса, считается показанным: нового показа и звука не будет.
-        val notifier = EventNotifier.shared(this)
-        val kept = notifier.isLinkLostShown()
         if (kept) Diag.event("link_alert", mapOf("on" to 1, "kept" to 1))
-        val alerts = LinkAlertTracker(
-            alerted = kept,
-            isShown = notifier::isLinkLostShown,
-            publish = notifier::showLinkLost,
-            cancel = notifier::cancelLinkLost,
-            diag = Diag::event,
-        )
-        linkAlerts = alerts
         val watch = LinkWatch(
             scope,
             SessionLink.state,
             AppVisibility.active,
             alerted = kept,
-            onAlert = alerts::onSignal,
+            onAlert = ::onLinkAlert,
         )
         linkWatch = watch
         linkJob = scope.launch {
-            // Состояние на старте не меняет уведомление: обновлять нужно только при изменении.
-            watch.phase.collect { phase ->
-                if (phase == linkPhase) return@collect
-                linkPhase = phase
-                refreshSession(SessionStats.state.value)
+            launch {
+                watch.phase.collect { phase ->
+                    if (phase == linkPhase) return@collect
+                    linkPhase = phase
+                    refreshSession(SessionStats.state.value)
+                }
+            }
+            launch {
+                // Текущее значение уже в хранилище: записывать нужно только при изменении.
+                watch.announced.drop(1).collect { linkAnnouncement.announced = it }
             }
         }
+    }
+
+    private fun onLinkAlert(alert: LinkAlert) {
+        when (alert) {
+            LinkAlert.LOST -> Diag.event("link_alert", mapOf("on" to 1))
+            LinkAlert.RESTORED -> Diag.event("link_restored", emptyMap())
+        }
+        refreshSession(SessionStats.state.value, alert = true)
     }
 
     /** Вид уведомления сессии: настройка либо её значение по умолчанию, пока хранилище не прочитано. */
     private fun currentNotice(): SessionNotice =
         SessionSettings.current?.sessionNotice ?: AppSettings().sessionNotice
 
+    /** Язык уведомления сессии: настройка либо язык системы, пока хранилище не прочитано. */
+    private fun currentLanguage(): AppLanguage =
+        SessionSettings.current?.appLanguage ?: AppSettings().appLanguage
+
+    /** Эффективный язык уведомления сессии: явный выбор либо язык системы. */
+    private fun currentLocaleTag(): String =
+        appLocaleTag(currentLanguage(), resources.configuration.locales.toLanguageTags().split(","))
+
+    /** Смена языка при живом сервисе обновляет имена каналов и текст уведомления сессии. */
+    private fun applyLanguage() {
+        val language = currentLanguage()
+        val localeTag = currentLocaleTag()
+        if (language == postedLanguage && localeTag == postedLocaleTag) return
+        postedLanguage = language
+        postedLocaleTag = localeTag
+        if (isForegroundStarted) {
+            SessionNotification.createChannels(this)
+            EventChannels.renameChannels(
+                this,
+                (SessionSettings.current ?: AppSettings()).notificationSoundUri,
+            )
+            refreshSession(SessionStats.state.value)
+        }
+    }
+
+    /** Возврат смахнутого уведомления сессии: проверки идут, пока сервис передний и настройка включена. */
+    private fun observeRestore() {
+        if (noticeRestore != null) return
+        val power = getSystemService(PowerManager::class.java)
+        noticeRestore = NoticeRestore(
+            scope,
+            isShown = { SessionNotification.isShown(this) },
+            restore = {
+                val restored = SessionNotification.restore(
+                    this,
+                    SessionStats.state.value,
+                    postedNotice ?: SessionNotice.QUIET,
+                    linkPhase,
+                )
+                if (restored) Diag.event("notice_restored", emptyMap())
+            },
+            isInteractive = { power?.isInteractive == true },
+        ).also { if (restoreEnabled()) it.start() }
+    }
+
+    /** Настройка включена — проверки начинаются (экран сверяется сразу); выключена — снимаются. */
+    private fun applyRestore() {
+        val restorer = noticeRestore ?: return
+        if (restoreEnabled()) restorer.start() else restorer.stop()
+    }
+
+    private fun restoreEnabled(): Boolean =
+        (SessionSettings.current ?: AppSettings()).restoreSessionNotice
+
     /** Смена вида уведомления при живом сервисе показывает уведомление заново, с каналом нового вида. */
     private fun applyNotice() {
         val notice = currentNotice()
-        if (isForegroundStarted && notice != postedNotice) startForegroundWithType()
+        if (isForegroundStarted && notice != postedNotice) {
+            // Смахнутая строка при включённом возврате не звучит: публикация после смахивания считается новой.
+            val silent = sessionNotificationSilent(
+                notice = notice,
+                restore = restoreEnabled(),
+                shown = SessionNotification.isShown(this),
+            )
+            startForegroundWithType(silent = silent)
+        }
     }
 
     /** Условия повторного захвата по текущим настройкам: включённая настройка и замок, который должен держаться. */
@@ -324,6 +439,8 @@ class SessionService : Service() {
                 applyWakeLock()
                 retakeConditions().let { (enabled, holding) -> wakeRetake.onSettings(enabled, holding) }
                 applyNotice()
+                applyLanguage()
+                applyRestore()
             }
         }
     }

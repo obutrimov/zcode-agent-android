@@ -15,10 +15,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 
 private const val VIEW_BOX = 24f
-private const val STROKE_WIDTH = 2f
+internal const val STROKE_WIDTH = 2f
 
 /**
- * Значок страницы по данным контуров поля 24×24: штрих 2 со скруглёнными концами и углами, цвет — [tint].
+ * Значок страницы по данным контуров поля 24×24: штрих [strokeWidth] со скруглёнными концами и углами, цвет — [tint].
  * Как lucide-значки страницы. Пустые контуры ничего не рисуют.
  */
 @Composable
@@ -27,6 +27,7 @@ fun PageIcon(
     tint: Color,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
+    strokeWidth: Float = STROKE_WIDTH,
 ) {
     // Контур, который не разобрался, не рисуется: значок не должен падать на данных страницы.
     val outline = remember(paths) {
@@ -38,7 +39,7 @@ fun PageIcon(
         val scale = size.minDimension / VIEW_BOX
         withTransform({ scale(scale, scale, pivot = Offset.Zero) }) {
             outline.forEach {
-                drawPath(it, color = tint, style = Stroke(STROKE_WIDTH, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(it, color = tint, style = Stroke(strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
     }

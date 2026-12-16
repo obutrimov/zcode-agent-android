@@ -44,6 +44,34 @@ object ChatState {
      */
     val active: StateFlow<List<ActiveChat>> = _active.asStateFlow()
 
+    private val _projects = MutableStateFlow<List<PageProject>>(emptyList())
+
+    /**
+     * Проекты страницы для выбора автоодобрения — по дереву задач; без дерева остаётся прежний список. Конец
+     * сессии очищает его.
+     */
+    val projects: StateFlow<List<PageProject>> = _projects.asStateFlow()
+
+    private val _references = MutableStateFlow<List<ChatRef>>(emptyList())
+
+    /** Кандидаты отсылки к чатам при нескольких совпадениях; пустой список — диалога нет. */
+    val references: StateFlow<List<ChatRef>> = _references.asStateFlow()
+
+    /** Список кандидатов отсылки от шима — целиком: следующий список заменяет прежний. */
+    fun onRefs(items: List<ChatRef>) {
+        _references.value = items
+    }
+
+    /** Закрытие диалога выбора: кандидаты больше не нужны. */
+    fun clearRefs() {
+        _references.value = emptyList()
+    }
+
+    /** Список проектов от шима — целиком и только по изменению: следующий список заменяет прежний. */
+    fun onProjects(items: List<PageProject>) {
+        _projects.value = items
+    }
+
     /** Список активных чатов от шима — целиком и только по изменению: следующий список заменяет прежний. */
     fun onStatuses(items: List<ActiveChat>) {
         _active.value = items
@@ -124,6 +152,8 @@ object ChatState {
         current = null
         history = ChatHistory()
         _active.value = emptyList()
+        _projects.value = emptyList()
+        _references.value = emptyList()
         refresh()
     }
 

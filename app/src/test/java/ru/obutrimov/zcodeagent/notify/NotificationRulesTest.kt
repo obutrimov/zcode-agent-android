@@ -5,10 +5,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import ru.obutrimov.zcodeagent.settings.AppSettings
 
 class NotificationRulesTest {
+
+    @Before
+    fun installVendorTables() {
+        VendorNotificationResources.install()
+    }
 
     private fun input(
         title: String = "Task completed",
@@ -260,22 +266,22 @@ class NotificationRulesTest {
 
     @Test
     fun shimTaskTitleUsedForDoneFailedAndInput() {
-        // Префикса «Görev: » нет в BODY_PREFIXES: название даёт только шим.
+        // Префикса «Заголовок→ » нет в BODY_PREFIXES: название даёт только шим.
         assertEquals(
             "завершённая задача",
             show(NotificationKind.TASK_DONE, "Отчёт за неделю"),
-            decideInBackground(input(body = "Görev: Отчёт за неделю", taskTitle = "Отчёт за неделю")),
+            decideInBackground(input(body = "Заголовок→ Отчёт за неделю", taskTitle = "Отчёт за неделю")),
         )
         assertEquals(
             "упавшая задача",
             show(NotificationKind.TASK_FAILED, "Сборка упала"),
-            decideInBackground(input(title = "Task error occurred", body = "Görev: Сборка упала", taskTitle = "Сборка упала")),
+            decideInBackground(input(title = "Task error occurred", body = "Заголовок→ Сборка упала", taskTitle = "Сборка упала")),
         )
         // Вопрос: название от шима идёт в решение — по нему нажатие открывает тот чат.
         assertEquals(
             "вопрос",
             show(NotificationKind.NEEDS_INPUT, "Выбор варианта"),
-            decideInBackground(input(title = "Your response is needed", body = "Görev: Выбор варианта", taskTitle = "Выбор варианта")),
+            decideInBackground(input(title = "Your response is needed", body = "Заголовок→ Выбор варианта", taskTitle = "Выбор варианта")),
         )
         // Вопрос без названия от шима: тело вопроса префикс не несёт, названия нет.
         assertEquals(
@@ -319,10 +325,16 @@ class NotificationRulesTest {
                 input(title = "Se necesita tu respuesta", body = "¿Qué opción eliges?", id = "notification.inputRequired"),
             ),
         )
-        // Без id заголовок новой локали по-прежнему незнаком: ATTENTION, как до загрузки таблицы страницы.
+        // Без id заголовок новой локали узнаётся резервной таблицей ресурсов, название — её префиксом.
+        assertEquals(
+            "завершённая задача без id",
+            show(NotificationKind.TASK_DONE, "Отчёт за неделю"),
+            decideInBackground(input(title = "Görev tamamlandı", body = "Görev: Отчёт за неделю")),
+        )
+        // Незнакомый заголовок без id по-прежнему даёт ATTENTION — без названия, даже с известным префиксом.
         assertEquals(
             show(NotificationKind.ATTENTION),
-            decideInBackground(input(title = "Görev tamamlandı", body = "Görev: Отчёт за неделю")),
+            decideInBackground(input(title = "Соединение восстановлено", body = "Görev: Отчёт за неделю")),
         )
     }
 
@@ -332,7 +344,7 @@ class NotificationRulesTest {
         val withShim = plain.copy(id = "notification.completed", taskTitle = "Отчёт")
         assertEquals(
             "ключ дедупликации изменился",
-            "7:event-116:Görev tamamlandı12:Görev: Отчёт",
+            "7:event-116:Görev tamamlandı12:Görev: Отчёт0:",
             NotificationRules.dedupKey(withShim),
         )
         // Повтор события без полей шима попадает в тот же ключ и отбрасывается внутри окна.
@@ -342,6 +354,27 @@ class NotificationRulesTest {
             NotificationRules.decide(withShim, AppSettings(), appActive = false, dedup = gate, nowMs = 0L),
         )
         assertEquals(
+            NotificationDecision.Drop(DropReason.DEDUP),
+            NotificationRules.decide(plain, AppSettings(), appActive = false, dedup = gate, nowMs = 0L),
+        )
+    }
+
+    @Test
+    fun backgroundWorkDistinguishesDedupKey() {
+        val plain = input(title = "Задача завершена", body = "Задача: Отчёт")
+        val busy = plain.copy(backgroundWork = true)
+        assertNotEquals(
+            "признак фоновой работы не меняет ключ дедупликации",
+            NotificationRules.dedupKey(plain),
+            NotificationRules.dedupKey(busy),
+        )
+        // «Новое сообщение в чате» и «Задача завершена» одного чата — разные события: второй не повтор первого.
+        val gate = DedupGate { 0L }
+        assertEquals(
+            show(NotificationKind.TASK_DONE, "Отчёт"),
+            NotificationRules.decide(busy, AppSettings(), appActive = false, dedup = gate, nowMs = 0L),
+        )
+        assertNotEquals(
             NotificationDecision.Drop(DropReason.DEDUP),
             NotificationRules.decide(plain, AppSettings(), appActive = false, dedup = gate, nowMs = 0L),
         )

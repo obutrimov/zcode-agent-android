@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_needs_input">Reply required</string>
+    <string name="channel_task_done">Completed tasks</string>
+    <string name="channel_task_failed">Task errors</string>
+    <string name="channel_attention">Needs attention</string>
+    <string name="notification_attention_title">Needs attention</string>
+    <string name="notification_message_title">New message in chat</string>
+    <string name="notification_more_events">%d more</string>
+</resources>

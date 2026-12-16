@@ -16,8 +16,8 @@ enum class SessionNotice(
     /** false — строку можно смахнуть; сервис продолжает работать. */
     val ongoing: Boolean,
 ) {
-    /** Низкая важность, без звука. */
-    QUIET("session_active", R.string.notification_session_channel, silent = true, ongoing = true),
+    /** Обычная важность, без звука, вибрации и бейджа. */
+    QUIET("session_quiet", R.string.notification_session_channel, silent = true, ongoing = true),
     /** Обычная важность: звучит при появлении, обновления беззвучны. */
     REGULAR("session_regular", R.string.notification_session_channel_regular, silent = false, ongoing = true),
     /** Без значка в строке состояния и без звука. */

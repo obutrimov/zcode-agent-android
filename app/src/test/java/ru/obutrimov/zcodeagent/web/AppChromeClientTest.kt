@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class AppChromeClientTest {
 
@@ -50,6 +51,48 @@ class AppChromeClientTest {
             "в debug базовый клиент забирает сообщение консоли у WebView",
             AppChromeClient(debug = true).onConsoleMessage(null),
         )
+    }
+
+    @Test
+    fun artifactViewerUsesAppChromeClient() {
+        val client = artifactChromeClient()
+        assertTrue(
+            "клиент HTML-артефакта не наследует AppChromeClient",
+            AppChromeClient::class.java.isAssignableFrom(client.javaClass),
+        )
+        assertEquals(
+            "клиент HTML-артефакта должен быть самим AppChromeClient, без своего onConsoleMessage",
+            AppChromeClient::class.java,
+            client.javaClass,
+        )
+        assertTrue(
+            "в release консоль HTML-артефакта не обрабатывается приложением",
+            artifactChromeClient(debug = false).onConsoleMessage(null),
+        )
+        assertFalse(
+            "в debug консоль HTML-артефакта забирается у WebView",
+            artifactChromeClient(debug = true).onConsoleMessage(null),
+        )
+    }
+
+    @Test
+    fun artifactViewerAssignsAppChromeClient() {
+        assertTrue(
+            "WebView HTML-артефакта не получает AppChromeClient",
+            artifactViewerSource().contains("webView.webChromeClient = artifactChromeClient()"),
+        )
+    }
+
+    /** Исходник ArtifactViewer.kt: каталог тестов — app/, но user.dir бывает и корнем репозитория. */
+    private fun artifactViewerSource(): String {
+        val relative = "src/main/java/ru/obutrimov/zcodeagent/web/ArtifactViewer.kt"
+        var dir = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (true) {
+            for (candidate in listOf(File(dir, relative), File(dir, "app/$relative"))) {
+                if (candidate.isFile) return candidate.readText()
+            }
+            dir = dir.parentFile ?: error("ArtifactViewer.kt не найден от ${System.getProperty("user.dir")}")
+        }
     }
 
     @Test

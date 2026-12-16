@@ -19,3 +19,17 @@ data class ChatRef(val key: String?, val title: String, val id: String? = null, 
         else -> title == other.title
     }
 }
+
+/**
+ * Идентификатор сессии чата: поле [ChatRef.id], иначе хвост ключа строки после последнего `:` или кода NUL
+ * (в кодированном ключе — `%00`). Пустой результат — идентификатора нет.
+ */
+internal fun ChatRef.sessionId(): String? {
+    id?.takeIf { it.isNotEmpty() }?.let { return it }
+    val tail = key
+        ?.substringAfterLast(':')
+        ?.substringAfterLast("%00")
+        ?.substringAfterLast(0.toChar())
+        ?.takeIf { it.isNotEmpty() }
+    return tail
+}

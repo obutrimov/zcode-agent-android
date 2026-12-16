@@ -35,6 +35,20 @@ class SessionTextTest {
     }
 
     @Test
+    fun restoredShowsNumbersOrHint() {
+        assertEquals(
+            "числа при «восстановлено»",
+            "3 · 1",
+            sessionText(LinkPhase.RESTORED, "3 · 1", "нет соединения", "проверка", "подсказка"),
+        )
+        assertEquals(
+            "подсказка без чисел",
+            "подсказка",
+            sessionText(LinkPhase.RESTORED, null, "нет соединения", "проверка", "подсказка"),
+        )
+    }
+
+    @Test
     fun upShowsNumbersOrHint() {
         assertEquals(
             "числа при соединении",
@@ -52,6 +66,33 @@ class SessionTextTest {
     fun titleFollowsPhase() {
         assertEquals(R.string.notification_session_title_down, sessionTitle(LinkPhase.DOWN))
         assertEquals(R.string.notification_session_title_check, sessionTitle(LinkPhase.CHECK))
+        assertEquals(R.string.notification_session_title_restored, sessionTitle(LinkPhase.RESTORED))
         assertEquals(R.string.notification_session_title, sessionTitle(LinkPhase.UP))
+    }
+    private fun detail(phase: LinkPhase, stats: String?): String =
+        sessionDetail(phase, stats, "нет соединения", "проверка", "подсказка")
+
+    @Test
+    fun detailDownWinsOverNumbersAndHint() {
+        assertEquals("потеря важнее чисел", "нет соединения", detail(LinkPhase.DOWN, "числа"))
+        assertEquals("потеря без чисел", "нет соединения", detail(LinkPhase.DOWN, null))
+    }
+
+    @Test
+    fun detailCheckWinsOverNumbersAndHint() {
+        assertEquals("проверка важнее чисел", "проверка", detail(LinkPhase.CHECK, "числа"))
+        assertEquals("проверка без чисел", "проверка", detail(LinkPhase.CHECK, null))
+    }
+
+    @Test
+    fun detailRestoredShowsNumbersThenHint() {
+        assertEquals("числа при восстановлении", "числа", detail(LinkPhase.RESTORED, "числа"))
+        assertEquals("подсказка без чисел", "подсказка", detail(LinkPhase.RESTORED, null))
+    }
+
+    @Test
+    fun detailUpShowsNumbersThenHint() {
+        assertEquals("числа при соединении", "числа", detail(LinkPhase.UP, "числа"))
+        assertEquals("подсказка без чисел", "подсказка", detail(LinkPhase.UP, null))
     }
 }

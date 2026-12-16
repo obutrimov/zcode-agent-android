@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ZCode agent</string>
+    <string name="app_name" translatable="false">ZCode agent</string>
     <string name="splash_notice">Это приложение — неофициальная обёртка над веб-чатом, созданная сторонним разработчиком. Оно не связано с z.ai.</string>
     <string name="notification_session_channel">Активная сессия</string>
     <string name="notification_session_channel_regular">Активная сессия, со звуком</string>
@@ -11,6 +11,7 @@
     <string name="notification_session_link_down">Откройте приложение: страница переподключится сама</string>
     <string name="notification_session_title_check">ZCode: проверка соединения</string>
     <string name="notification_session_link_check">Соединение вернулось: проверка занимает до 45 секунд</string>
+    <string name="notification_session_title_restored">ZCode: соединение восстановлено</string>
     <string name="notification_action_disconnect">Отключиться</string>
     <plurals name="notification_session_active">
         <item quantity="one">%d активная задача</item>
@@ -29,6 +30,20 @@
         <item quantity="few">%d активные</item>
         <item quantity="many">%d активных</item>
         <item quantity="other">%d активной</item>
+    </plurals>
+
+    <string name="notification_session_state_error">ошибка</string>
+    <string name="notification_session_state_permission">ждёт подтверждения</string>
+    <string name="notification_session_state_input">ждёт ответа</string>
+    <string name="notification_session_state_snoozed">отложено</string>
+    <string name="notification_session_state_running">в работе</string>
+    <string name="notification_session_state_background">в фоне</string>
+    <string name="notification_session_state_unread">завершено</string>
+    <plurals name="notification_session_more">
+        <item quantity="one">и ещё %d чат</item>
+        <item quantity="few">и ещё %d чата</item>
+        <item quantity="many">и ещё %d чатов</item>
+        <item quantity="other">и ещё %d чата</item>
     </plurals>
 
     <string name="link_field_label">Ссылка подключения</string>
@@ -53,7 +68,6 @@
     <string name="menu_settings">Настройки</string>
     <string name="menu_reload">Перезагрузить исходную ссылку</string>
     <string name="menu_disconnect">Отключиться</string>
-    <string name="menu_battery_optimization">Отключить экономию батареи</string>
 
     <string name="chat_previous">Предыдущий чат</string>
     <string name="chat_favorite_add">Добавить в избранное</string>
@@ -66,7 +80,10 @@
     <string name="favorites_remove">Убрать из избранного</string>
     <string name="chats_active_open">Активные чаты</string>
     <string name="chats_active_title">Активные чаты</string>
+    <string name="chat_refs_title">Какой чат открыть?</string>
     <string name="chats_active_empty">Нет чатов в работе и не требующих внимания</string>
+    <string name="chats_pinned">Закреплённые</string>
+    <string name="chat_pinned">Закреплён</string>
     <string name="status_error">Ошибка</string>
     <string name="status_permission">Ждёт подтверждения</string>
     <string name="status_input">Ждёт ответа</string>
@@ -77,6 +94,13 @@
     <string name="action_close">Закрыть</string>
 
     <string name="settings_title">Настройки</string>
+    <string name="settings_language_header">Язык</string>
+    <string name="settings_language_system">Как в системе</string>
+    <string name="settings_language_system_hint">Русский или английский по языку системы; другой язык системы даёт английский</string>
+    <string name="settings_language_ru">Русский</string>
+    <string name="settings_language_ru_hint">Интерфейс и уведомления на русском</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_en_hint">Интерфейс и уведомления на английском</string>
     <string name="settings_dedup_window_label">Окно дедупликации, секунды</string>
     <string name="settings_dedup_window_hint">Одинаковые уведомления ближе этого окна не показываются</string>
     <string name="settings_suppress_when_active">Не показывать уведомления при открытом приложении</string>
@@ -84,6 +108,10 @@
     <string name="settings_skip_task_done">Задача завершена</string>
     <string name="settings_skip_task_failed">Ошибка в задаче</string>
     <string name="settings_skip_needs_input">Требуется ответ</string>
+    <string name="settings_clear_notices">Убирать уведомление после открытия чата</string>
+    <string name="settings_clear_notices_hint">Уведомления о событиях чата исчезают из шторки, когда этот чат открыт на экране</string>
+    <string name="settings_merge_notices">Объединять уведомления одного чата</string>
+    <string name="settings_merge_notices_hint">Одинаковые события одного чата — одно уведомление с числом событий</string>
     <string name="settings_notify_all_chats">Уведомлять о вопросах во всех чатах</string>
     <string name="settings_notify_all_chats_hint">Уведомление приходит, когда любой чат текущего проекта ждёт ответа, разрешения или одобрения плана, а не только чат на экране</string>
     <string name="settings_session_notice_header">Уведомление о сессии</string>
@@ -93,11 +121,32 @@
     <string name="settings_session_notice_regular_hint">Со звуком при появлении уведомления, при каждом старте сессии</string>
     <string name="settings_session_notice_none">Без уведомления</string>
     <string name="settings_session_notice_none_hint">Без значка и звука; строку можно смахнуть, сессия продолжается</string>
+    <string name="settings_restore_session_notice">Возвращать уведомление после смахивания</string>
+    <string name="settings_restore_session_notice_hint">Смахнутое уведомление сессии возвращается без звука в течение 5 секунд</string>
     <string name="settings_sound_label">Звук уведомлений</string>
     <string name="settings_sound_hint">Один звук для всех уведомлений о событиях; на уведомление сессии настройка не действует</string>
     <string name="settings_sound_default">По умолчанию</string>
     <string name="settings_sound_pick">Выбрать</string>
     <string name="settings_sound_missing">Выбранный звук недоступен</string>
+    <string name="settings_auto_header">Автоодобрение</string>
+    <string name="settings_auto_full_access">Выбирать полный доступ на карточке разрешения</string>
+    <string name="settings_auto_full_access_hint">В выбранных проектах на карточке разрешения включается полный доступ</string>
+    <string name="settings_auto_full_access_confirm">Подтверждать включение полного доступа</string>
+    <string name="settings_auto_full_access_confirm_hint">Окно «Включить полный доступ?» получает отметку о риске и подтверждение</string>
+    <string name="settings_auto_workflow">Разрешать запуск рабочих процессов</string>
+    <string name="settings_auto_workflow_hint">Запросы CreateWorkflow, AmendWorkflow и FillWorkflowHole разрешаются автоматически</string>
+    <string name="settings_auto_subagents">Разрешать запросы субагентов</string>
+    <string name="settings_auto_subagents_hint">Запросы изнутри субагентов разрешаются автоматически</string>
+    <string name="settings_auto_projects">Проекты</string>
+    <string name="settings_auto_projects_hint">Проекты, в которых действует автоодобрение; чаты без проекта — «Задачи»</string>
+    <string name="settings_auto_projects_title">Проекты автоодобрения</string>
+    <string name="settings_auto_projects_warning">В выбранных проектах агент выполняет запросы без подтверждения. Выбирайте только доверенные проекты.</string>
+    <string name="approved_notice_format">Одобрено: %1$s — %2$s</string>
+    <string name="approved_notice_full_access">полный доступ</string>
+    <string name="approved_notice_workflow">рабочий процесс</string>
+    <string name="approved_notice_subagent">запрос субагента</string>
+    <string name="approving_splash_format">Одобряю: %1$s — %2$s</string>
+    <string name="approving_splash_generic">Одобряю запрос — %1$s</string>
     <string name="settings_open_last_chat">При запуске открывать последний чат</string>
     <string name="settings_open_last_chat_hint">Приложение, закрытое в чате, откроется в нём; закрытое на списке — на списке</string>
     <string name="settings_show_splash">Показывать заставку при запуске</string>
@@ -110,6 +159,13 @@
     <string name="settings_retake_wake_lock_hint">Если телефон снимает удержание процессора при засыпании, приложение берёт его снова через несколько секунд; расход батареи выше</string>
     <string name="settings_page_active_in_background">Сохранять активность страницы в фоне</string>
     <string name="settings_page_active_in_background_hint">Страница не замораживается, пока приложение свёрнуто: уведомления приходят сразу, чат не переподключается при возврате. Батарея в фоне расходуется быстрее</string>
+    <string name="settings_pinch_zoom">Масштабирование страницы щипком</string>
+    <string name="settings_pinch_zoom_hint">Щипок двумя пальцами приближает и отдаляет страницу; системные кнопки масштаба не показываются</string>
+    <string name="settings_open_artifacts">Открывать артефакты</string>
+    <string name="settings_open_artifacts_hint">Кнопка на вкладке артефакта: изображение откроется системным просмотрщиком, HTML — отдельным окном поверх чата</string>
+    <string name="artifact_viewer_title">Артефакт</string>
+    <string name="artifact_close">Закрыть</string>
+    <string name="artifact_store_error">Не удалось создать каталог артефактов</string>
     <string name="settings_perf_header">Производительность</string>
     <string name="settings_static_status_indicator">Отключить анимацию индикатора статуса</string>
     <string name="settings_static_status_indicator_hint">Индикатор «работаю» не вращается, нагрузка на процессор заметно ниже</string>
@@ -117,10 +173,55 @@
     <string name="settings_static_status_text_hint">Текст статуса не переливается и не перерисовывается каждый кадр</string>
     <string name="settings_no_blur">Отключить размытие</string>
     <string name="settings_no_blur_hint">Поверхности страницы без размытия фона</string>
+    <string name="settings_block_telemetry">Блокировать телеметрию страницы</string>
+    <string name="settings_block_telemetry_hint">Приложение перехватывает и не передаёт ZCode события телеметрии. Настройка не поддерживается ZCode и может повлиять на работоспособность удалённого управления. На телеметрию компьютера не действует</string>
+    <string name="settings_buttons_header">Кнопки в шапке</string>
+    <string name="settings_show_active_chats_button">Показывать «Активные чаты»</string>
+    <string name="settings_show_active_chats_button_hint">Список чатов в работе и требующих внимания</string>
+    <string name="settings_show_previous_chat_button">Показывать «Предыдущий чат»</string>
+    <string name="settings_show_previous_chat_button_hint">Переключает на чат, открытый до текущего</string>
+    <string name="settings_show_favorites_button">Показывать избранное</string>
+    <string name="settings_show_favorites_button_hint">Звезда избранного текущего чата и список избранных чатов</string>
+    <string name="settings_list_header">Список чатов</string>
+    <string name="settings_auto_scroll_titles">Автоматически прокручивать имена чатов</string>
+    <string name="settings_auto_scroll_titles_hint">Длинные названия в списке на странице прокручиваются сами, без долгого нажатия — только у строк на экране. Процессор нагружается сильнее</string>
+    <string name="settings_scroll_rate_slow">Медленно (0,5×)</string>
+    <string name="settings_scroll_rate_slow_hint">Вдвое медленнее страницы, пауза в конце — 4 секунды</string>
+    <string name="settings_scroll_rate_default">По умолчанию</string>
+    <string name="settings_scroll_rate_default_hint">Скорость страницы: название из 100 знаков прокручивается примерно за 20 секунд</string>
+    <string name="settings_scroll_rate_faster">Быстрее (1,5×)</string>
+    <string name="settings_scroll_rate_faster_hint">В полтора раза быстрее страницы</string>
+    <string name="settings_scroll_rate_fast">Быстро (2×)</string>
+    <string name="settings_scroll_rate_fast_hint">Вдвое быстрее страницы, пауза в конце — 1 секунда</string>
+    <string name="settings_scroll_rate_very_fast">Очень быстро (3×)</string>
+    <string name="settings_scroll_rate_very_fast_hint">Втрое быстрее страницы, пауза меньше секунды</string>
+    <string name="settings_scroll_rate_fastest">Предельно быстро (4×)</string>
+    <string name="settings_scroll_rate_fastest_hint">Вчетверо быстрее страницы, пауза — полсекунды; читать на ходу трудно</string>
+    <string name="settings_background_icon_label">Значок чата в фоне</string>
+    <string name="settings_background_icon_hint">Чат, где ответ окончен, а фоновая работа ещё идёт, — в списках избранного и активных чатов</string>
+    <string name="settings_background_icon_static">Без анимации</string>
+    <string name="settings_background_icon_static_hint">Неподвижный кружок</string>
+    <string name="settings_background_icon_slow">Медленно</string>
+    <string name="settings_background_icon_slow_hint">Кружок на 1/3 скорости: оборот за 3 секунды</string>
+    <string name="settings_background_icon_medium">Средне</string>
+    <string name="settings_background_icon_medium_hint">Кружок на 1/2 скорости: оборот за 2 секунды</string>
+    <string name="settings_background_icon_fast">Быстро</string>
+    <string name="settings_background_icon_fast_hint">Кружок на полной скорости: как у чата в работе</string>
+    <string name="settings_background_icon_hourglass">Песочные часы</string>
+    <string name="settings_background_icon_hourglass_hint">Неподвижный значок</string>
+    <string name="settings_show_status_miniature">Показывать состояние на значке телефона</string>
+    <string name="settings_show_status_miniature_hint">Активному чату в списках избранного и активных чатов состояние видно маленьким значком в углу телефона; выключено — только телефон</string>
+    <string name="settings_favorites_tree">Показывать избранное деревом по проектам</string>
+    <string name="settings_favorites_tree_hint">Избранные чаты группируются по проектам в порядке страницы; выключено — прежний плоский список</string>
+    <string name="settings_pinned_chats_global">Показывать закреплённые чаты общим разделом</string>
+    <string name="settings_pinned_chats_global_hint">Закреплённые чаты всех проектов стоят первым разделом; выключено — первыми внутри своего проекта</string>
+    <string name="settings_chats_header">Чаты</string>
+    <string name="settings_chat_refs">Определять отсылки к другим чатам для быстрого перехода к ним</string>
+    <string name="settings_chat_refs_hint">Названия и идентификаторы других чатов в тексте открытого чата становятся нажимаемыми</string>
     <string name="settings_background_header">Фоновая работа</string>
     <string name="settings_battery_exempt_yes">Исключение из экономии энергии: да</string>
     <string name="settings_battery_exempt_no">Исключение из экономии энергии: нет</string>
-    <string name="settings_battery_request">Разрешить</string>
+    <string name="menu_battery_optimization">Отключить экономию батареи</string>
     <string name="settings_battery_settings">Настройки батареи</string>
     <string name="settings_app_details">Сведения о приложении</string>
     <string name="settings_last_exit_label">Последнее завершение процесса: %1$s</string>
@@ -137,7 +238,12 @@
     <string name="settings_cleaner_autostart">Запускать автоматически</string>
     <string name="settings_cleaner_lock_cleanup">Очистка экрана блокировки</string>
     <string name="settings_cleaner_protected">Защищенные приложения</string>
+    <string name="settings_security_header">Безопасность</string>
+    <string name="settings_hide_on_screenshots">Скрывать окно на снимках экрана</string>
+    <string name="settings_hide_on_screenshots_hint">Запрещает снимки экрана и скрывает содержимое окна в меню недавних</string>
     <string name="settings_close">Закрыть</string>
+    <string name="settings_about_header">О приложении</string>
+    <string name="settings_about_version">Версия %1$s (сборка %2$d)</string>
 
     <string name="oauth_title">Вход в аккаунт</string>
     <string name="oauth_close">Закрыть</string>

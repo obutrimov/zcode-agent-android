@@ -7,8 +7,11 @@ import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
+import ru.obutrimov.zcodeagent.bridge.BridgeProtocol
 import ru.obutrimov.zcodeagent.bridge.ZcodeBridge
+import ru.obutrimov.zcodeagent.chat.ChatOrder
 import ru.obutrimov.zcodeagent.chat.ChatState
+import ru.obutrimov.zcodeagent.chat.sessionId
 import ru.obutrimov.zcodeagent.diag.Diag
 import ru.obutrimov.zcodeagent.icons.PageIcons
 import ru.obutrimov.zcodeagent.notify.EventNotifier
@@ -57,6 +60,11 @@ object WebViewHolder {
 
     fun peek(): WebView? = instance
 
+    /** Применяет масштабирование щипком к единственному экземпляру, если он создан. */
+    fun setPinchZoom(enabled: Boolean) {
+        instance?.let { applyCommonSettings(it, enabled) }
+    }
+
     /**
      * Подключает WebView к контейнеру Activity. WebView не может быть прямым ребёнком фабрики Compose —
      * тогда layout viewport для CSS получает высоту 0 и 100vh/dvh на странице равны нулю.
@@ -95,7 +103,7 @@ object WebViewHolder {
         // Экземпляр уничтожается вместе с сессией: чаты прежнего подключения больше не открываются,
         // числа и состояние соединения прошлой сессии не попадают в уведомление новой, значки новая страница
         // присылает свои.
-        SessionTeardown.holders()
+        SessionTeardown.holders(appContext)
         val view = instance
         instance = null
         host = null
@@ -134,7 +142,16 @@ object WebViewHolder {
             view,
             onMessage = EventNotifier.shared(context)::handle,
             onWsState = { value -> Diag.event("ws_state", mapOf("state" to value)) },
-            onCounter = { name -> Diag.event("bridge_counter", mapOf("name" to name)) },
+            onCounter = { name, fields ->
+                val (event, eventFields) = BridgeProtocol.counterEvent(name, fields)
+                Diag.event(event, eventFields)
+                // Начало переноса артефакта: прежний файл убирается до чтения; счётчик artifact_fail с причиной
+                // даёт событие открытия (сам счётчик остаётся в bridge_counter).
+                if (name == "artifact_fetch") appContext?.let { ArtifactOpener.clear(it) }
+                BridgeProtocol.artifactFailureReason(name, fields)?.let { reason ->
+                    Diag.event("artifact_open_failed", mapOf("reason" to reason))
+                }
+            },
             onChat = { message -> ChatState.onChat(message.open, message.chat) },
             onTitle = { message ->
                 ChatState.onTitle(message.key, message.from, message.id, message.title, message.project)
@@ -143,9 +160,16 @@ object WebViewHolder {
                 SessionStats.onStats(message.active, message.attention)
                 Diag.event("session_stats", mapOf("active" to message.active, "attention" to message.attention))
             },
-            onLink = { on ->
+            onLink = { on, state ->
                 SessionLink.onLink(on)
-                Diag.event("link_state", mapOf("on" to if (on) 1 else 0))
+                // Точное состояние транспорта — только когда шим его прислал.
+                Diag.event(
+                    "link_state",
+                    buildMap<String, Any> {
+                        put("on", if (on) 1 else 0)
+                        state?.let { put("state", it) }
+                    },
+                )
             },
             onIcon = { message ->
                 val nodes = message.nodes
@@ -157,7 +181,27 @@ object WebViewHolder {
                 Diag.event("page_failure", mapOf("reason" to (reason ?: "none")))
             },
             onStatuses = { message -> ChatState.onStatuses(message.items) },
+            onRefs = { ChatState.onRefs(it.items) },
             onStyle = { message -> PageStyleState.onStyle(message) },
+            onProjects = { message -> ChatState.onProjects(message.items) },
+            onApproved = { message ->
+                val text = approvedNoticeText(context, message.action, message.title, message.project)
+                if (text.isNotEmpty()) ApprovedNoticeState.show(text)
+            },
+            onApproving = { message -> ApprovingGateState.onApproving(message) },
+            onOrder = { message ->
+                // Ранги относятся к текущему списку слежения: чужие идентификаторы держатель не запоминает.
+                val known = ChatState.watched.value.mapNotNullTo(HashSet()) { it.sessionId() }
+                ChatOrder.onOrder(message.items, known)
+            },
+            onArtifactStart = { appContext?.let { ArtifactOpener.clear(it) } },
+            onArtifact = { artifact ->
+                appContext?.let { ArtifactOpener.open(it, artifact) }
+            },
+            onArtifactFailed = { reason ->
+                appContext?.let { ArtifactOpener.clear(it) }
+                Diag.event("artifact_open_failed", mapOf("reason" to reason))
+            },
         )
         Diag.event("bridge_attached", mapOf("ok" to attached))
         return view

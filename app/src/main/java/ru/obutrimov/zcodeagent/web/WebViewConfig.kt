@@ -10,9 +10,11 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import ru.obutrimov.zcodeagent.BuildConfig
+import ru.obutrimov.zcodeagent.R
 import ru.obutrimov.zcodeagent.contract.ZcodeContract
 import ru.obutrimov.zcodeagent.contract.ZcodeShim
 import ru.obutrimov.zcodeagent.diag.Diag
+import ru.obutrimov.zcodeagent.settings.SessionSettings
 
 /**
  * Единственное место настройки WebView. Значения зафиксированы спецификацией
@@ -39,16 +41,23 @@ fun createConfiguredWebView(context: Context): WebView {
 fun isShimAtDocumentStart(): Boolean =
     WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
 
+/** Скрипт шима для документа: таблицы заголовков из ресурсов и сам шим — таблицы раньше шима, одним скриптом. */
+internal fun shimScript(strings: (Int) -> Array<String>): String =
+    ZcodeShim.withTables(
+        inputTitles = strings(R.array.vendor_titles_needs_input).toList(),
+        prefixes = strings(R.array.vendor_body_prefixes).toList(),
+    )
+
 /**
  * Шим вставляется до первого скрипта страницы, иначе она успевает сохранить исходный
  * window.Notification. Ставится только в origin вендора и только в основной WebView:
- * окно авторизации создаётся без шима.
+ * окно авторизации создаётся без шима. Скрипт несёт и таблицы заголовков — [shimScript].
  */
 fun installShim(webView: WebView) {
     if (isShimAtDocumentStart()) {
         WebViewCompat.addDocumentStartJavaScript(
             webView,
-            ZcodeShim.SCRIPT,
+            shimScript(webView.resources::getStringArray),
             setOf(ZcodeContract.ORIGIN),
         )
         Diag.event("shim_injected", mapOf("stage" to "document_start"))
@@ -93,7 +102,16 @@ private fun applyBrowserIdentity(webView: WebView, context: Context) {
     }
 }
 
-private fun applyCommonSettings(webView: WebView) {
+/**
+ * Общие настройки WebView. Масштаб страницы: настройка управляет щипком, системные кнопки +/-
+ * не показываются никогда; до чтения DataStore [pinchZoom] по умолчанию false — зум выключен,
+ * как и шим не настраивается значениями по умолчанию (инвариант 18).
+ * layout viewport зум не меняет (инвариант 12).
+ */
+internal fun applyCommonSettings(
+    webView: WebView,
+    pinchZoom: Boolean = SessionSettings.current?.pinchZoom == true,
+) {
     webView.settings.apply {
         javaScriptEnabled = true
         domStorageEnabled = true
@@ -107,6 +125,8 @@ private fun applyCommonSettings(webView: WebView) {
         allowContentAccess = false
         allowFileAccessFromFileURLs = false
         allowUniversalAccessFromFileURLs = false
+        builtInZoomControls = pinchZoom
+        displayZoomControls = false
     }
 
     CookieManager.getInstance().apply {

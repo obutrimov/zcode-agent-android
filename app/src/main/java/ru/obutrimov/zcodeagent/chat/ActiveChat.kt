@@ -29,6 +29,8 @@ data class ActiveChat(
     val background: Boolean = false,
     /** Имя проекта чата: пустое — чат вне проектов, null — дереву страницы проект не известен. */
     val project: String? = null,
+    /** Задача закреплена на странице: в списке её помечает значок pin. */
+    val pinned: Boolean = false,
 ) {
 
     /** Ссылка для открытия: без ключа строки — шим найдёт чат по идентификатору сессии. */
@@ -44,7 +46,7 @@ data class ActiveChat(
  */
 fun activeChatFor(ref: ChatRef?, items: List<ActiveChat>): ActiveChat? {
     if (ref == null) return null
-    val id = ref.id ?: ref.key?.sessionId()
+    val id = ref.sessionId()
     val hit =
         if (id != null) {
             items.firstOrNull { it.id == id }
@@ -75,23 +77,23 @@ internal fun cutStatusTitle(title: String): String = title.cutToPoints(STATUS_TI
 /** Предел названия в списке активных чатов — тот же, что `MAX_STATUS_TITLE` шима; тест текста шима их сверяет. */
 internal const val STATUS_TITLE_POINTS = 80
 
-/** Идентификатор сессии — хвост ключа строки после последнего `:` или кода NUL (в кодированном ключе — `%00`). */
-private fun String.sessionId(): String =
-    substringAfterLast(':').substringAfterLast("%00").substringAfterLast(0.toChar())
-
 /**
- * Состояние клетки в начале строки списка: текущему чату — телефон, прочему чату — его состояние; null — пусто.
+ * Состояние клетки в начале строки списка: текущему чату — телефон, а при известном состоянии и его миниатюра
+ * ([Active.status]); прочему чату — его состояние; null — пусто.
  */
 sealed interface RowStatus {
-    data object Active : RowStatus
+    /** Текущий чат: телефон; [status] — состояние его записи в списке активных, null — состояния нет. */
+    data class Active(val status: Status?) : RowStatus
 
     data class Status(val kind: StatusKind, val background: Boolean = false) : RowStatus
 }
 
-/** Решение пользователя: активному чату — только значок телефона, какое бы состояние у него ни было. */
-fun rowStatusOf(ref: ChatRef?, current: ChatRef?, items: List<ActiveChat>): RowStatus? =
-    if (ref != null && ref.sameAs(current)) {
-        RowStatus.Active
-    } else {
-        activeChatFor(ref, items)?.let { RowStatus.Status(it.kind, it.background) }
-    }
+/**
+ * Состояние клетки строки: текущему чату — телефон вместе с состоянием его записи в списке активных [items],
+ * прочему чату — состояние записи; чату без записи — пустая клетка.
+ */
+fun rowStatusOf(ref: ChatRef?, current: ChatRef?, items: List<ActiveChat>): RowStatus? {
+    // Состояние текущего чата — из его записи в списке активных: вид и признак фоновой работы.
+    val status = activeChatFor(ref, items)?.let { RowStatus.Status(it.kind, it.background) }
+    return if (ref != null && ref.sameAs(current)) RowStatus.Active(status) else status
+}

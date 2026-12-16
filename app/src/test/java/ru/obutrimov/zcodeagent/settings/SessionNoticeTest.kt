@@ -58,4 +58,13 @@ class SessionNoticeTest {
         val channels = SessionNotice.entries.map { it.channelId }
         assertEquals("у значений разные каналы", channels.size, channels.toSet().size)
     }
+
+    @Test
+    fun quietUsesNewChannelId() {
+        assertEquals(
+            "важность прежнего канала принадлежит пользователю — тихому виду нужен новый id",
+            "session_quiet",
+            SessionNotice.QUIET.channelId,
+        )
+    }
 }

@@ -4,8 +4,10 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import ru.obutrimov.zcodeagent.chat.ActiveChat
+import ru.obutrimov.zcodeagent.chat.ChatOrderEntry
 import ru.obutrimov.zcodeagent.chat.ChatRef
 import ru.obutrimov.zcodeagent.chat.MAX_PROJECT_LENGTH
+import ru.obutrimov.zcodeagent.chat.PageProject
 import ru.obutrimov.zcodeagent.chat.StatusKind
 import ru.obutrimov.zcodeagent.chat.cutToPoints
 import ru.obutrimov.zcodeagent.contract.ZcodeContract
@@ -22,11 +24,18 @@ sealed interface BridgeMessage {
         val id: String? = null,
         /** Название задачи из текста уведомления по префиксу таблицы страницы; null — не распознано. */
         val taskTitle: String? = null,
+        /**
+         * Идентификатор сессии чата, о котором уведомление, — связь уведомления с чатом; null — шим сессию не
+         * прислал или значение не того вида.
+         */
+        val sessionId: String? = null,
+        /** У завершённой задачи есть фоновая работа: «Задача завершена» страницы означает новое сообщение. */
+        val backgroundWork: Boolean = false,
     ) : BridgeMessage
 
     data class WebSocketState(val state: String) : BridgeMessage
 
-    data class Counter(val name: String) : BridgeMessage
+    data class Counter(val name: String, val fields: Map<String, Any?> = emptyMap()) : BridgeMessage
 
     /**
      * Открытая страница чата называет текущий чат ключом строки [key], названием [title] и идентификатором сессии
@@ -45,8 +54,13 @@ sealed interface BridgeMessage {
     /** Числа уведомления сессии: [active] задач выполняются, [attention] чатов требуют внимания. */
     data class Stats(val active: Int, val attention: Int) : BridgeMessage
 
-    /** Соединение страницы есть ([on]): нарисован список или чат и нет плашки переподключения. */
-    data class Link(val on: Boolean) : BridgeMessage
+    /**
+     * Соединение страницы есть ([on]): по точному состоянию транспорта — [state] paired или suspended; без точного
+     * состояния (широкое окно иного бандла, экран неудачи при первой загрузке) — нарисован список или чат и нет
+     * плашки переподключения. [state] — состояние автомата транспорта вендора, одно из девяти имён; null — шим его
+     * не прислал или имя не из списка.
+     */
+    data class Link(val on: Boolean, val state: String? = null) : BridgeMessage
 
     /** Узел значка страницы: [tag] — тег SVG-элемента, [attrs] — его атрибуты строками; в сообщении узел — пара `[тег, атрибуты]`. */
     data class IconNode(val tag: String, val attrs: Map<String, String>)
@@ -77,10 +91,62 @@ sealed interface BridgeMessage {
     data class Statuses(val items: List<ActiveChat>) : BridgeMessage
 
     /**
+     * Порядок чатов страницы для списка слежения: [items] — ранг и признак закрепления по каждой найденной
+     * в дереве задаче. Пустой список означает, что рангов нет; сообщения без дерева не бывает.
+     */
+    data class Orders(val items: List<ChatOrderEntry>) : BridgeMessage
+
+    /**
+     * Кандидаты отсылки к чатам, когда совпадений несколько: [items] — чаты с идентификатором сессии,
+     * названием и именем проекта. Пустой список диалога не открывает.
+     */
+    data class Refs(val items: List<ChatRef>) : BridgeMessage
+
+    /**
      * Стиль страницы для списков чатов: [text], [surface] и [muted] — цвета ARGB, [base] и [small] — размеры текста
      * в sp (пиксель шрифта страницы равен sp). [muted] — цвет приглушённого текста; null — страница его не дала.
      */
     data class Style(val text: Long, val surface: Long, val base: Int, val small: Int, val muted: Long? = null) : BridgeMessage
+
+    /**
+     * Проекты страницы для настройки автоодобрения: [items] — живые проекты дерева целиком, в порядке страницы.
+     */
+    data class Projects(val items: List<PageProject>) : BridgeMessage
+
+    /**
+     * Шим одобрил запрос в неоткрытом чате: [action] — `full_access`, `workflow` или `subagent`; [title] —
+     * название чата, [project] — имя его проекта (пустое — чат вне проектов).
+     */
+    data class Approved(val action: String, val title: String, val project: String) : BridgeMessage
+
+    /**
+     * Заставка автоодобрения: [on] — показ; действие, название чата и проект приходят, когда шим их знает.
+     * Отсутствующее поле — значения нет.
+     */
+    data class Approving(
+        val on: Boolean,
+        val title: String? = null,
+        val action: String? = null,
+        val project: String? = null,
+    ) : BridgeMessage
+
+    /**
+     * Часть файла артефакта: [name] — очищенное имя, [mime] — тип содержимого, [part] — номер части с нуля,
+     * [total] — число частей, [data] — base64 содержимого части.
+     */
+    data class Artifact(
+        val name: String,
+        val mime: String,
+        val part: Int,
+        val total: Int,
+        val data: String,
+    ) : BridgeMessage {
+        /**
+         * Байты данных: base64 декодируется один раз здесь, при разборе, и приёмник пишет их без повторного
+         * декодирования на главном потоке. Негодные данные дают [IllegalArgumentException] — разбор бьёт часть.
+         */
+        val bytes: ByteArray = java.util.Base64.getDecoder().decode(data)
+    }
 }
 
 /** Протокол обмена шима и нативного моста. */
@@ -90,11 +156,11 @@ object BridgeProtocol {
 
     /**
      * Разбор сообщения шима; неизвестный тип, битый JSON и сообщение длиннее предела дают null.
-     * Поля уведомления обрезаются; состояние соединения, флаг соединения страницы, имя счётчика, id сообщения и
+     * Поля уведомления обрезаются; состояние соединения, флаг и состояние соединения страницы, имя счётчика, id сообщения и
      * отчёт о стиле страницы пропускаются только известные.
      */
     fun parse(raw: String): BridgeMessage? {
-        if (raw.length > MAX_MESSAGE_LENGTH) return null
+        if (isTooLong(raw)) return null
         return try {
             messageOf(JSONObject(raw))
         } catch (_: JSONException) {
@@ -105,19 +171,85 @@ object BridgeProtocol {
         }
     }
 
+    /**
+     * Сообщение длиннее предела моста: у отброса своя причина в diag, разбирать его нечего. У artifact свой
+     * предел: вид узнаётся по началу сообщения до полного разбора.
+     */
+    fun isTooLong(raw: String): Boolean =
+        raw.length > (if (isArtifact(raw)) MAX_ARTIFACT_MESSAGE_LENGTH else MAX_MESSAGE_LENGTH)
+
+    /**
+     * Вид сообщения artifact по его началу: поле m стоит первым, разбирать всё сообщение ради длины не нужно.
+     * Битый JSON после начала вида остаётся artifact — приём частей обязан сбросить перенос.
+     */
+    fun isArtifact(raw: String): Boolean = ARTIFACT_PREFIX.containsMatchIn(raw)
+
+    /** Байт в одной части артефакта: base64 части укладывается в предел сообщения artifact. */
+    const val ARTIFACT_CHUNK_BYTES = 384 * 1024
+
+    /** Base64 одной части: 384 КиБ бинарных данных. */
+    const val MAX_ARTIFACT_DATA_LENGTH = ((ARTIFACT_CHUNK_BYTES + 2) / 3) * 4
+
+    /** Свой предел сообщения artifact: base64 части и поля имени, типа и номеров. */
+    const val MAX_ARTIFACT_MESSAGE_LENGTH = MAX_ARTIFACT_DATA_LENGTH + 1024
+
+    /** Потолок файла артефакта: 50 МБ, как у «Сохранить как» вендора. */
+    const val MAX_ARTIFACT_BYTES = 52_428_800
+
+    /**
+     * Событие diag для сообщения diag шима: автоодобрение идёт своими событиями с полями, прочие счётчики —
+     * общим `bridge_counter` с одним именем.
+     */
+    fun counterEvent(name: String, fields: Map<String, Any?>): Pair<String, Map<String, Any?>> =
+        when (name) {
+            "auto_approve", "auto_approve_switch" -> name to fields
+            else -> "bridge_counter" to mapOf("name" to name)
+        }
+
+    /**
+     * Причина отказа открытия артефакта из счётчика шима `artifact_fail`: нативная сторона пишет её отдельным
+     * событием `artifact_open_failed`, сам счётчик остаётся в `bridge_counter`. Прочее поле причины не даёт.
+     */
+    fun artifactFailureReason(name: String, fields: Map<String, Any?>): String? {
+        if (name != "artifact_fail") return null
+        val reason = fields["reason"] as? String ?: return null
+        return reason.takeIf { it in ARTIFACT_FAIL_REASONS }
+    }
+
     /** Сообщение принимается только с основного фрейма origin вендора. */
     fun isTrusted(sourceOrigin: String?, isMainFrame: Boolean): Boolean =
         isMainFrame && sourceOrigin == ZcodeContract.ORIGIN
 
-    /** Конфигурация шима: обход проверки фокуса, восстановление последнего чата, правила производительности, опрос индекса сессий. */
-    fun shimConfig(settings: AppSettings): String = JSONObject()
-        .put("bypass", !settings.suppressWhenActive)
-        .put("reopen", settings.openLastChatOnStart)
-        .put("staticIndicator", settings.staticStatusIndicator)
-        .put("staticStatusText", settings.staticStatusText)
-        .put("noBlur", settings.noBackdropBlur)
-        .put("allChats", settings.notifyAllChats)
-        .toString()
+    /** Конфигурация шима: обход проверки фокуса, восстановление последнего чата, правила производительности, опрос индекса сессий, автопрокрутка имён, блокировка телеметрии, автоодобрение, отсылки к чатам. */
+    fun shimConfig(settings: AppSettings, foreground: Boolean = false): String =
+        JSONObject()
+            .put("bypass", !settings.suppressWhenActive)
+            .put("reopen", settings.openLastChatOnStart)
+            .put("staticIndicator", settings.staticStatusIndicator)
+            .put("staticStatusText", settings.staticStatusText)
+            .put("noBlur", settings.noBackdropBlur)
+            .put("blockTelemetry", settings.blockTelemetry)
+            .put("allChats", settings.notifyAllChats)
+            .put("chatRefs", settings.chatRefs)
+            .put("autoScroll", settings.autoScrollTitles)
+            .put("scrollRate", settings.titleScrollSpeed.rate)
+            .put("foreground", foreground)
+            .put("openArtifacts", settings.openArtifacts)
+            .put(
+                "autoApprove",
+                JSONObject()
+                    .put("fullAccess", settings.autoApproveFullAccess)
+                    .put("confirm", settings.autoApproveFullAccessConfirm)
+                    .put("workflow", settings.autoApproveWorkflow)
+                    .put("subagents", settings.autoApproveSubagents)
+                    .put(
+                        "projects",
+                        JSONArray().also { array ->
+                            settings.autoApproveProjects.take(MAX_PROJECTS).forEach { array.put(it) }
+                        },
+                    ),
+            )
+            .toString()
 
     /**
      * JS-вызов открытия чата: [key] — ключ строки списка, [sessionId] — идентификатор сессии (шим ищет строку по
@@ -161,9 +293,14 @@ object BridgeProtocol {
             },
             id = json.opt("id").shimId(),
             taskTitle = (json.opt("task") as? String)?.takeIf { it.isNotBlank() }?.cutTo(MAX_TITLE_LENGTH),
+            sessionId = json.opt("sid").sessionId(),
+            // Строго число, как bg элемента status: optInt в org.json принял бы и строку «1».
+            backgroundWork = (json.opt("bg") as? Number)?.toDouble() == BACKGROUND_YES,
         )
         "ws" -> json.optString("state").takeIf { it in WS_STATES }?.let { BridgeMessage.WebSocketState(it) }
-        "diag" -> json.optString("k").takeIf { COUNTER_NAME.matches(it) }?.let { BridgeMessage.Counter(it) }
+        "diag" -> json.optString("k").takeIf { COUNTER_NAME.matches(it) }?.let {
+            BridgeMessage.Counter(it, json.diagFields())
+        }
         "chat" -> BridgeMessage.Chat(
             open = json.optInt("open", 0) == OPEN_YES,
             key = json.opt("key").chatKey(),
@@ -173,8 +310,8 @@ object BridgeProtocol {
         )
         "stats" -> BridgeMessage.Stats(active = json.stat("active"), attention = json.stat("attention"))
         "link" -> when (json.optInt("on", OPEN_UNKNOWN)) {
-            OPEN_YES -> BridgeMessage.Link(true)
-            OPEN_NO -> BridgeMessage.Link(false)
+            OPEN_YES -> BridgeMessage.Link(true, json.opt("state").transportState())
+            OPEN_NO -> BridgeMessage.Link(false, json.opt("state").transportState())
             else -> null
         }
         "title" -> json.opt("id").sessionId()?.let { id ->
@@ -189,6 +326,12 @@ object BridgeProtocol {
         "icon" -> json.icon()
         "fail" -> BridgeMessage.PageFailure(json.opt("reason").failureReason())
         "status" -> json.optJSONArray("items")?.activeChats()?.let { BridgeMessage.Statuses(it) }
+        "order" -> json.optJSONArray("items")?.orderItems()?.let { BridgeMessage.Orders(it) }
+        "refs" -> json.optJSONArray("items")?.refItems()?.let { BridgeMessage.Refs(it) }
+        "projects" -> json.optJSONArray("items")?.pageProjects()?.let { BridgeMessage.Projects(it) }
+        "approved" -> json.approved()
+        "approving" -> json.approving()
+        "artifact" -> json.artifact()
         "style" -> json.optString("text").argb()?.let { text ->
             BridgeMessage.Style(
                 text = text,
@@ -215,6 +358,9 @@ object BridgeProtocol {
 
     /** Идентификатор сессии — тот же, что в хвосте ключа строки; прочий вид даёт null. */
     private fun Any?.sessionId(): String? = (this as? String)?.takeIf { SESSION_ID.matches(it) }
+
+    /** Состояние транспорта страницы — одно из девяти имён автомата вендора; не-строка и прочее имя дают null. */
+    private fun Any?.transportState(): String? = (this as? String)?.takeIf { it in TRANSPORT_STATES }
 
     /** Причина экрана неудачи — имя вроде session-not-found; не-строка и прочий вид дают null (экрана нет). */
     private fun Any?.failureReason(): String? = (this as? String)?.takeIf { FAILURE_REASON.matches(it) }
@@ -291,8 +437,135 @@ object BridgeProtocol {
         val title = optString("title").cutTo(MAX_TITLE_LENGTH).takeIf { it.isNotBlank() } ?: return null
         return StatusKind.of(optString("code"))?.let {
             val background = it == StatusKind.RUNNING && (opt("bg") as? Number)?.toDouble() == BACKGROUND_YES
-            ActiveChat(id, title, it, background, opt("project").projectName())
+            val pinned = (opt("pin") as? Number)?.toDouble() == PIN_YES
+            ActiveChat(id, title, it, background, opt("project").projectName(), pinned)
         }
+    }
+
+    /**
+     * Список порядка страницы: до [MAX_ORDER_ITEMS] элементов; непрошедший элемент бьёт сообщение целиком.
+     * Ранг — целое число 0..[MAX_ORDER_RANK]; pin читается строго числом 1, как bg у status.
+     */
+    private fun JSONArray.orderItems(): List<ChatOrderEntry>? {
+        if (length() > MAX_ORDER_ITEMS) return null
+        val items = (0 until length()).map { index ->
+            val item = optJSONObject(index) ?: return null
+            val id = item.opt("id").sessionId() ?: return null
+            val rank = item.opt("r").jsonInt() ?: return null
+            if (rank !in 0..MAX_ORDER_RANK) return null
+            val pinned = (item.opt("pin") as? Number)?.toDouble() == PIN_YES
+            ChatOrderEntry(id, rank, pinned)
+        }
+        return items
+    }
+
+    /**
+     * Список кандидатов отсылки: до [MAX_REFS] записей; негодная запись бьёт сообщение целиком. Название —
+     * непустая строка до [MAX_REF_TITLE] кодовых точек; имя проекта читается, как у status.
+     */
+    private fun JSONArray.refItems(): List<ChatRef>? {
+        if (length() > MAX_REFS) return null
+        return (0 until length()).map { index ->
+            val item = optJSONObject(index) ?: return null
+            val id = item.opt("id").sessionId() ?: return null
+            val title = item.opt("title") as? String ?: return null
+            if (title.isEmpty() || title.cutToPoints(MAX_REF_TITLE) != title) return null
+            ChatRef(key = null, title = title, id = id, project = item.opt("project").projectName())
+        }
+    }
+
+    /** Поля события diag: только простые значения; белый список Diag решает, что из них попадёт в журнал. */
+    private fun JSONObject.diagFields(): Map<String, Any?> {
+        val fields = LinkedHashMap<String, Any?>()
+        val keys = keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (key == "m" || key == "k") continue
+            when (val value = opt(key)) {
+                is String -> fields[key] = value
+                is Int, is Long, is Double, is Boolean -> fields[key] = value
+            }
+        }
+        return fields
+    }
+
+    /**
+     * Сообщение approved: известное действие, название до [MAX_APPROVED_TITLE] кодовых точек и проект до
+     * [MAX_PROJECT_LENGTH]; отсутствующее или нестроковое поле бьёт сообщение целиком.
+     */
+    private fun JSONObject.approved(): BridgeMessage.Approved? {
+        val action = opt("action") as? String ?: return null
+        if (action !in APPROVED_ACTIONS) return null
+        val title = opt("title") as? String ?: return null
+        val project = opt("project") as? String ?: return null
+        if (title.cutToPoints(MAX_APPROVED_TITLE) != title) return null
+        if (project.cutToPoints(MAX_PROJECT_LENGTH) != project) return null
+        return BridgeMessage.Approved(action, title, project)
+    }
+
+    /**
+     * Сообщение approving: on — строго число 1 или 0; действие, название и проект необязательны. Негодный on бьёт
+     * сообщение целиком, негодное необязательное поле читается как отсутствующее.
+     */
+    private fun JSONObject.approving(): BridgeMessage.Approving? {
+        val raw = opt("on")
+        if (raw !is Number) return null
+        val on = when (raw.toDouble()) {
+            1.0 -> true
+            0.0 -> false
+            else -> return null
+        }
+        val action = (opt("action") as? String)?.takeIf { it in APPROVED_ACTIONS }
+        val title = (opt("title") as? String)?.cutToPoints(MAX_APPROVED_TITLE)
+        val project = (opt("project") as? String)?.cutToPoints(MAX_PROJECT_LENGTH)
+        return BridgeMessage.Approving(on = on, title = title, action = action, project = project)
+    }
+
+    /** Список проектов страницы: до [MAX_PROJECTS] записей; негодная запись бьёт сообщение целиком. */
+    private fun JSONArray.pageProjects(): List<PageProject>? {
+        if (length() > MAX_PROJECTS) return null
+        val items = (0 until length()).map { index ->
+            val item = optJSONObject(index) ?: return null
+            val key = item.opt("key")
+            val name = item.opt("name")
+            if (key !is String || name !is String) return null
+            if (!PROJECT_KEY.matches(key)) return null
+            // Предел — в кодовых точках, как в шиме: суррогатная пара на границе не разрывается.
+            if (name.cutToPoints(MAX_PROJECT_LENGTH) != name) return null
+            PageProject(key, name)
+        }
+        return items
+    }
+
+    /**
+     * Сообщение artifact: имя без пути и управляющих символов, MIME строчными, целые номера частей с нуля и
+     * base64 данных. Любое негодное поле бьёт часть целиком.
+     */
+    private fun JSONObject.artifact(): BridgeMessage.Artifact? {
+        val name = opt("name") as? String ?: return null
+        if (name.isBlank() || name.length > MAX_ARTIFACT_NAME_LENGTH) return null
+        if (name.any { it.isISOControl() || it == '/' || it == '\\' }) return null
+        val mime = opt("mime") as? String ?: return null
+        if (!ARTIFACT_MIME.matches(mime)) return null
+        val part = opt("part").jsonInt() ?: return null
+        val total = opt("total").jsonInt() ?: return null
+        if (total < 1 || part < 0 || part >= total) return null
+        val data = opt("data") as? String ?: return null
+        if (data.length > MAX_ARTIFACT_DATA_LENGTH) return null
+        return try {
+            BridgeMessage.Artifact(name, mime, part, total, data)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    /** Целое JSON-число: строка, дробь и булево не подходят. */
+    private fun Any?.jsonInt(): Int? {
+        val number = this as? Number ?: return null
+        val value = number.toDouble()
+        if (!java.lang.Double.isFinite(value) || value != Math.rint(value)) return null
+        if (value < Int.MIN_VALUE.toDouble() || value > Int.MAX_VALUE.toDouble()) return null
+        return value.toInt()
     }
 
     /** Число из сообщения шима: отрицательное и отсутствующее дают ноль, сверху — [MAX_STAT]. */
@@ -306,11 +579,39 @@ object BridgeProtocol {
     /** Признак фоновой работы элемента списка: число, равное 1; нецелое и прочие значения дают «нет». */
     private const val BACKGROUND_YES = 1.0
 
+    /** Признак закрепления: строго число 1; прочее значение даёт «не закреплена», сообщение остаётся годным. */
+    private const val PIN_YES = 1.0
+
     /** Предел числа в сообщении stats: уведомление показывает счёт, а не произвольное значение страницы. */
     const val MAX_STAT = 9999
 
     /** Предел списка активных чатов: сообщение с ним не длиннее предела моста. */
     const val MAX_STATUS_ITEMS = 24
+
+    /** Предел списка кандидатов отсылки: больше — не отсылка (решение карточки S-036). */
+    const val MAX_REFS = 24
+
+    /** Предел названия чата в сообщении refs — в кодовых точках, как в шиме. */
+    const val MAX_REF_TITLE = 80
+
+    /** Предел сообщения порядка страницы: список слежения шима не длиннее. */
+    const val MAX_ORDER_ITEMS = 64
+
+    /** Предел ранга порядка страницы: ранги — целые с нуля. */
+    const val MAX_ORDER_RANK = 99_999
+
+    /**
+     * Предел числа записей списка проектов автоодобрения. По длине сообщение ограничивает шим: 64 записи с
+     * максимальными ключом (256) и именем (128) в предел моста не укладываются.
+     */
+    const val MAX_PROJECTS = 64
+
+    /** Предел названия чата в сообщении approved: как в списке активных чатов. */
+    const val MAX_APPROVED_TITLE = 80
+
+    /** Действия автоодобрения, о которых шим сообщает строкой «Одобрено». */
+    private val APPROVED_ACTIONS = setOf("full_access", "workflow", "subagent")
+    private val ARTIFACT_FAIL_REASONS = setOf("too_large", "no_app", "bridge", "read")
 
     // Страница может прислать что угодно: длинное сообщение не разбирается, поля уведомления обрезаются.
     private const val MAX_MESSAGE_LENGTH = 4096
@@ -321,6 +622,11 @@ object BridgeProtocol {
     // Значок страницы: имя и атрибуты контура проверены по пределам — сообщение с ними не раздувается и не уносит прочий код.
     private const val MAX_ICON_NODES = 16
     private const val MAX_ICON_PATH_LENGTH = 512
+    private const val MAX_ARTIFACT_NAME_LENGTH = 128
+    private val ARTIFACT_MIME = Regex("[-/a-z0-9.+]{1,64}")
+    // Поле m может стоять не первым: JSONObject в тестах и чужой клиент не обязаны хранить порядок ключей.
+    // Граница поля — начало объекта или запятая; кавычки внутри строковых значений экранированы.
+    private val ARTIFACT_PREFIX = Regex("(?:^|[{,])\\s*\"m\"\\s*:\\s*\"artifact\"(?=\\s*[,}])")
     private val ICON_NAME = Regex("[a-z][a-z0-9-]{0,31}")
     private val ICON_COLOR = Regex("#[0-9a-f]{6}")
     private val ARGB = Regex("#[0-9A-Fa-f]{8}")
@@ -330,9 +636,13 @@ object BridgeProtocol {
     private val ICON_NUMBER_KEYS = setOf("width", "height", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry")
     private val ICON_TAGS = setOf("path", "rect", "circle", "ellipse", "line", "polyline", "polygon")
     private val WS_STATES = setOf("open", "close")
+    /** Состояния транспорта страницы веб-клиента вендора (бандлы 4.0.0 и 4.2.0); тот же список — в шиме. */
+    private val TRANSPORT_STATES =
+        setOf("idle", "connecting", "authenticating", "paired", "waiting", "reconnecting", "suspended", "error", "kicked")
     private val COUNTER_NAME = Regex("[a-z0-9_]{1,40}")
     private val SHIM_ID = Regex("[a-z][A-Za-z0-9_.]{0,63}")
     private val CHAT_KEY = Regex("[\\x21-\\x7E]{1,512}")
+    private val PROJECT_KEY = Regex("[\\x21-\\x7E]{0,256}")
     internal val SESSION_ID = Regex("[A-Za-z0-9_.-]{1,128}")
     private val FAILURE_REASON = Regex("[a-z-]{1,40}")
 }

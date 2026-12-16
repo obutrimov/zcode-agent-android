@@ -13,7 +13,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class LinkWatchTest {
 
-    // Стенд: соединение страницы, передний план и сигналы слежения об отдельном уведомлении о потере.
+    // Стенд: соединение страницы, передний план и сигналы о публикациях уведомления сессии со звуком.
     private class Rig(
         scope: CoroutineScope,
         link: Boolean? = null,
@@ -34,6 +34,25 @@ class LinkWatchTest {
     private fun TestScope.back(rig: Rig) {
         rig.link.value = true
         runCurrent()
+    }
+
+    // Потеря дольше порога в фоне объявлена звуком.
+    private fun TestScope.announced(rig: Rig) {
+        lost(rig)
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertEquals(listOf(LinkAlert.LOST), rig.alerts)
+        assertEquals(true, rig.watch.announced.value)
+    }
+
+    // Объявленная потеря, возврат и 45 секунд устойчивого соединения: фаза RESTORED и звук восстановления.
+    private fun TestScope.restored(rig: Rig) {
+        announced(rig)
+        back(rig)
+        advanceTimeBy(45_000)
+        runCurrent()
+        assertEquals(LinkPhase.RESTORED, rig.watch.phase.value)
+        assertEquals(listOf(LinkAlert.LOST, LinkAlert.RESTORED), rig.alerts)
     }
 
     @Test
@@ -142,73 +161,161 @@ class LinkWatchTest {
         assertEquals(listOf(LinkAlert.LOST), rig.alerts)
         advanceTimeBy(120_000)
         runCurrent()
-        assertEquals("один разрыв — одно уведомление", listOf(LinkAlert.LOST), rig.alerts)
+        assertEquals("один разрыв — один звук", listOf(LinkAlert.LOST), rig.alerts)
     }
 
     @Test
-    fun shortReturnShowsCheckAndKeepsAlert() = runTest {
+    fun shortReturnKeepsSingleAlert() = runTest {
         val rig = Rig(backgroundScope)
         lost(rig)
         advanceTimeBy(30_000)
         runCurrent()
         assertEquals(listOf(LinkAlert.LOST), rig.alerts)
         back(rig)
-        assertEquals("возврат при показанном уведомлении — текст проверки", listOf(LinkAlert.LOST, LinkAlert.CHECK), rig.alerts)
+        assertEquals("возврат — текст проверки", LinkPhase.CHECK, rig.watch.phase.value)
+        assertEquals("смена текста на проверку беззвучна", listOf(LinkAlert.LOST), rig.alerts)
         advanceTimeBy(10_000)
         runCurrent()
         lost(rig)
-        assertEquals("неудавшийся возврат возвращает текст потери", listOf(LinkAlert.LOST, LinkAlert.CHECK, LinkAlert.LOST), rig.alerts)
+        assertEquals("неудавшийся возврат — снова потеря", LinkPhase.DOWN, rig.watch.phase.value)
+        assertEquals("возврат к тексту потери беззвучен", listOf(LinkAlert.LOST), rig.alerts)
         advanceTimeBy(60_000)
         runCurrent()
-        assertEquals("нового показа нет", listOf(LinkAlert.LOST, LinkAlert.CHECK, LinkAlert.LOST), rig.alerts)
+        assertEquals("тот же разрыв — второго звука нет", listOf(LinkAlert.LOST), rig.alerts)
     }
 
     @Test
-    fun stableReturnCancelsAlert() = runTest {
+    fun stableReturnShowsRestoredThenNumbers() = runTest {
         val rig = Rig(backgroundScope)
         lost(rig)
         advanceTimeBy(30_000)
         runCurrent()
         back(rig)
-        assertEquals(listOf(LinkAlert.LOST, LinkAlert.CHECK), rig.alerts)
         advanceTimeBy(44_999)
         runCurrent()
-        assertEquals(listOf(LinkAlert.LOST, LinkAlert.CHECK), rig.alerts)
+        assertEquals(LinkPhase.CHECK, rig.watch.phase.value)
+        assertEquals(listOf(LinkAlert.LOST), rig.alerts)
         advanceTimeBy(1)
         runCurrent()
-        assertEquals("соединение устоялось — уведомление снято", listOf(LinkAlert.LOST, LinkAlert.CHECK, LinkAlert.NONE), rig.alerts)
+        assertEquals("соединение устоялось — «восстановлено»", LinkPhase.RESTORED, rig.watch.phase.value)
+        assertEquals("восстановление объявлено звуком", listOf(LinkAlert.LOST, LinkAlert.RESTORED), rig.alerts)
+        assertEquals("разрыв закрыт", false, rig.watch.announced.value)
+        advanceTimeBy(14_999)
+        runCurrent()
+        assertEquals("«восстановлено» держится 15 секунд", LinkPhase.RESTORED, rig.watch.phase.value)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals("затем числа", LinkPhase.UP, rig.watch.phase.value)
+        assertEquals("возврат к числам беззвучен", listOf(LinkAlert.LOST, LinkAlert.RESTORED), rig.alerts)
     }
 
     @Test
-    fun noCheckWithoutAlert() = runTest {
+    fun newBreakAfterRestoredIsAnnouncedAgain() = runTest {
+        val rig = Rig(backgroundScope)
+        restored(rig)
+        lost(rig)
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals("потеря после «восстановлено» — снова нет соединения", LinkPhase.DOWN, rig.watch.phase.value)
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals("фаза DOWN удерживается: ожидание «восстановлено» отменено сменой фазы", LinkPhase.DOWN, rig.watch.phase.value)
+        advanceTimeBy(14_999)
+        runCurrent()
+        assertEquals(listOf(LinkAlert.LOST, LinkAlert.RESTORED), rig.alerts)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals("новый разрыв объявляется заново", listOf(LinkAlert.LOST, LinkAlert.RESTORED, LinkAlert.LOST), rig.alerts)
+    }
+
+    @Test
+    fun shortDropDuringRestoredKeepsHold() = runTest {
+        val rig = Rig(backgroundScope)
+        restored(rig)
+        advanceTimeBy(5_000)
+        runCurrent()
+        lost(rig)
+        advanceTimeBy(3_000)
+        runCurrent()
+        back(rig)
+        runCurrent()
+        assertEquals(LinkPhase.RESTORED, rig.watch.phase.value)
+        advanceTimeBy(6_999)
+        runCurrent()
+        assertEquals(LinkPhase.RESTORED, rig.watch.phase.value)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals("короткая потеря не отменяет и не перезапускает удержание", LinkPhase.UP, rig.watch.phase.value)
+        assertEquals(listOf(LinkAlert.LOST, LinkAlert.RESTORED), rig.alerts)
+    }
+
+    @Test
+    fun lossAtEndOfRestoredGoesDownWithoutUp() = runTest {
+        val rig = Rig(backgroundScope)
+        restored(rig)
+        advanceTimeBy(12_000)
+        runCurrent()
+        assertEquals(LinkPhase.RESTORED, rig.watch.phase.value)
+        lost(rig)
+        advanceTimeBy(3_000)
+        runCurrent()
+        assertEquals("потеря в конце окна не показывает числа", LinkPhase.RESTORED, rig.watch.phase.value)
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals("удержание ставит DOWN", LinkPhase.DOWN, rig.watch.phase.value)
+        back(rig)
+        assertEquals("возврат связи — обычная проверка", LinkPhase.CHECK, rig.watch.phase.value)
+        advanceTimeBy(45_000)
+        runCurrent()
+        assertEquals(LinkPhase.UP, rig.watch.phase.value)
+    }
+
+    @Test
+    fun returnDuringRestoredWindowWaitsCheck() = runTest {
+        val rig = Rig(backgroundScope)
+        restored(rig)
+        advanceTimeBy(9_000)
+        runCurrent()
+        lost(rig)
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals("потеря в окне «восстановлено» — нет соединения", LinkPhase.DOWN, rig.watch.phase.value)
+        back(rig)
+        assertEquals("возврат связи — проверка", LinkPhase.CHECK, rig.watch.phase.value)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals("истёкшее окно «восстановлено» не подменяет проверку числами", LinkPhase.CHECK, rig.watch.phase.value)
+        advanceTimeBy(44_000)
+        runCurrent()
+        assertEquals("проверка кончилась — числа", LinkPhase.UP, rig.watch.phase.value)
+    }
+
+    @Test
+    fun noRestoredWithoutAnnouncedLoss() = runTest {
         val rig = Rig(backgroundScope)
         lost(rig)
         advanceTimeBy(10_000)
         runCurrent()
         back(rig)
-        assertEquals("потеря короче порога — уведомления не было", emptyList<LinkAlert>(), rig.alerts)
         assertEquals(LinkPhase.CHECK, rig.watch.phase.value)
-    }
-
-    @Test
-    fun noAlertInForeground() = runTest {
-        val rig = Rig(backgroundScope, foreground = true)
-        lost(rig)
-        advanceTimeBy(120_000)
+        advanceTimeBy(45_000)
         runCurrent()
-        assertEquals("в переднем плане уведомления о потере нет", emptyList<LinkAlert>(), rig.alerts)
-        assertEquals("текст уведомления сессии не следует переднему плану", LinkPhase.DOWN, rig.watch.phase.value)
-    }
-
-    @Test
-    fun foregroundBeforeTermCancelsAlert() = runTest {
-        val rig = Rig(backgroundScope)
-        lost(rig)
-        advanceTimeBy(20_000)
-        rig.foreground.value = true
-        advanceTimeBy(60_000)
-        runCurrent()
+        assertEquals("потеря короче порога не объявлялась — «восстановлено» нет", LinkPhase.UP, rig.watch.phase.value)
         assertEquals(emptyList<LinkAlert>(), rig.alerts)
+    }
+
+    @Test
+    fun foregroundEndsAnnouncedBreak() = runTest {
+        val rig = Rig(backgroundScope)
+        announced(rig)
+        rig.foreground.value = true
+        runCurrent()
+        assertEquals("приложение открыто — разрыв закрыт", false, rig.watch.announced.value)
+        back(rig)
+        advanceTimeBy(45_000)
+        runCurrent()
+        assertEquals("возврат в переднем плане — числа без объявления", LinkPhase.UP, rig.watch.phase.value)
+        assertEquals(listOf(LinkAlert.LOST), rig.alerts)
     }
 
     @Test
@@ -217,41 +324,52 @@ class LinkWatchTest {
         lost(rig)
         advanceTimeBy(30_000)
         runCurrent()
+        assertEquals(listOf(LinkAlert.LOST), rig.alerts)
         rig.foreground.value = true
         runCurrent()
-        assertEquals("приложение открыто — уведомление снято", listOf(LinkAlert.LOST, LinkAlert.NONE), rig.alerts)
         rig.foreground.value = false
         advanceTimeBy(29_999)
         runCurrent()
-        assertEquals(listOf(LinkAlert.LOST, LinkAlert.NONE), rig.alerts)
+        assertEquals(listOf(LinkAlert.LOST), rig.alerts)
         advanceTimeBy(1)
         runCurrent()
-        assertEquals("снова в фоне без соединения дольше 30 секунд", listOf(LinkAlert.LOST, LinkAlert.NONE, LinkAlert.LOST), rig.alerts)
+        assertEquals("снова в фоне без соединения дольше 30 секунд — новое объявление", listOf(LinkAlert.LOST, LinkAlert.LOST), rig.alerts)
     }
 
     @Test
-    fun foregroundDuringCheckCancelsAlertAtOnce() = runTest {
+    fun foregroundDuringCheckEndsAnnouncement() = runTest {
         val rig = Rig(backgroundScope)
-        lost(rig)
-        advanceTimeBy(30_000)
-        runCurrent()
+        announced(rig)
         back(rig)
         advanceTimeBy(10_000)
         runCurrent()
         rig.foreground.value = true
         runCurrent()
-        assertEquals(listOf(LinkAlert.LOST, LinkAlert.CHECK, LinkAlert.NONE), rig.alerts)
+        advanceTimeBy(35_000)
+        runCurrent()
+        assertEquals(LinkPhase.UP, rig.watch.phase.value)
+        assertEquals("возврат при открытом приложении не звучит", listOf(LinkAlert.LOST), rig.alerts)
     }
 
     @Test
-    fun sessionEndCancelsAlertAtOnce() = runTest {
+    fun sessionEndIsNotRestored() = runTest {
         val rig = Rig(backgroundScope)
-        lost(rig)
-        advanceTimeBy(30_000)
-        runCurrent()
+        announced(rig)
         rig.link.value = null
         runCurrent()
-        assertEquals(listOf(LinkAlert.LOST, LinkAlert.NONE), rig.alerts)
+        assertEquals("конец сессии — числа", LinkPhase.UP, rig.watch.phase.value)
+        assertEquals("конец сессии — не восстановление: звука нет", listOf(LinkAlert.LOST), rig.alerts)
+        assertEquals(false, rig.watch.announced.value)
+    }
+
+    @Test
+    fun noAlertInForeground() = runTest {
+        val rig = Rig(backgroundScope, foreground = true)
+        lost(rig)
+        advanceTimeBy(120_000)
+        runCurrent()
+        assertEquals("в переднем плане звук не объявляется", emptyList<LinkAlert>(), rig.alerts)
+        assertEquals("текст уведомления сессии не следует переднему плану", LinkPhase.DOWN, rig.watch.phase.value)
     }
 
     @Test
@@ -259,31 +377,36 @@ class LinkWatchTest {
         val rig = Rig(backgroundScope, link = false, alerted = true)
         advanceTimeBy(120_000)
         runCurrent()
-        assertEquals("сигнал есть, новой публикации нет", listOf(LinkAlert.LOST), rig.alerts)
+        assertEquals("потеря уже объявлена прежним процессом — нового звука нет", emptyList<LinkAlert>(), rig.alerts)
         assertEquals(LinkPhase.DOWN, rig.watch.phase.value)
+        assertEquals(true, rig.watch.announced.value)
     }
 
     @Test
-    fun alertedStartReturnChecksThenCancels() = runTest {
+    fun alertedStartReturnChecksThenRestores() = runTest {
         val rig = Rig(backgroundScope, link = true, alerted = true)
         runCurrent()
-        assertEquals(listOf(LinkAlert.CHECK), rig.alerts)
+        assertEquals(LinkPhase.CHECK, rig.watch.phase.value)
         advanceTimeBy(45_000)
         runCurrent()
-        assertEquals(listOf(LinkAlert.CHECK, LinkAlert.NONE), rig.alerts)
+        assertEquals(LinkPhase.RESTORED, rig.watch.phase.value)
+        assertEquals("возврат после смерти процесса объявляется восстановлением", listOf(LinkAlert.RESTORED), rig.alerts)
+        advanceTimeBy(15_000)
+        runCurrent()
         assertEquals(LinkPhase.UP, rig.watch.phase.value)
     }
 
     @Test
-    fun alertedStartShortReturnKeepsAlert() = runTest {
+    fun alertedStartShortReturnKeepsBreak() = runTest {
         val rig = Rig(backgroundScope, link = true, alerted = true)
         advanceTimeBy(10_000)
         runCurrent()
         lost(rig)
-        assertEquals(listOf(LinkAlert.CHECK, LinkAlert.LOST), rig.alerts)
+        assertEquals(LinkPhase.DOWN, rig.watch.phase.value)
         advanceTimeBy(120_000)
         runCurrent()
-        assertEquals(listOf(LinkAlert.CHECK, LinkAlert.LOST), rig.alerts)
+        assertEquals("тот же разрыв — без второго объявления", emptyList<LinkAlert>(), rig.alerts)
+        assertEquals(true, rig.watch.announced.value)
     }
 
     @Test
@@ -291,25 +414,26 @@ class LinkWatchTest {
         val rig = Rig(backgroundScope, link = null, alerted = true)
         advanceTimeBy(60_000)
         runCurrent()
-        assertEquals("страница не ответила — уведомление не тронуто", emptyList<LinkAlert>(), rig.alerts)
         assertEquals(LinkPhase.DOWN, rig.watch.phase.value)
+        assertEquals(emptyList<LinkAlert>(), rig.alerts)
+        assertEquals("страница не ответила — объявление прежнего процесса держится", true, rig.watch.announced.value)
         lost(rig)
-        assertEquals("потеря при показанном уведомлении — сигнал без публикации", listOf(LinkAlert.LOST), rig.alerts)
         advanceTimeBy(120_000)
         runCurrent()
-        assertEquals("без второго показа", listOf(LinkAlert.LOST), rig.alerts)
+        assertEquals("без второго объявления", emptyList<LinkAlert>(), rig.alerts)
         back(rig)
-        assertEquals(listOf(LinkAlert.LOST, LinkAlert.CHECK), rig.alerts)
+        assertEquals(LinkPhase.CHECK, rig.watch.phase.value)
         advanceTimeBy(45_000)
         runCurrent()
-        assertEquals(listOf(LinkAlert.LOST, LinkAlert.CHECK, LinkAlert.NONE), rig.alerts)
+        assertEquals(listOf(LinkAlert.RESTORED), rig.alerts)
     }
 
     @Test
-    fun alertedStartForegroundCancelsAtOnce() = runTest {
+    fun alertedStartForegroundEndsBreak() = runTest {
         val rig = Rig(backgroundScope, link = null, foreground = true, alerted = true)
         runCurrent()
-        assertEquals(listOf(LinkAlert.NONE), rig.alerts)
+        assertEquals(emptyList<LinkAlert>(), rig.alerts)
+        assertEquals(false, rig.watch.announced.value)
     }
 
     @Test
@@ -318,14 +442,24 @@ class LinkWatchTest {
         lost(rig)
         advanceTimeBy(30_000)
         runCurrent()
-        rig.foreground.value = true
-        runCurrent()
         rig.watch.close()
-        rig.foreground.value = false
+        back(rig)
         advanceTimeBy(120_000)
         runCurrent()
-        assertEquals("снятое слежение больше не уведомляет", listOf(LinkAlert.LOST, LinkAlert.NONE), rig.alerts)
+        assertEquals("снятое слежение больше не объявляет", listOf(LinkAlert.LOST), rig.alerts)
         assertEquals("снятое слежение не меняет фазу", LinkPhase.DOWN, rig.watch.phase.value)
+    }
+
+    @Test
+    fun closeDuringCheckAnnouncesNothing() = runTest {
+        val rig = Rig(backgroundScope)
+        announced(rig)
+        back(rig)
+        rig.watch.close()
+        advanceTimeBy(120_000)
+        runCurrent()
+        assertEquals("снятое в проверке слежение не объявляет восстановление", listOf(LinkAlert.LOST), rig.alerts)
+        assertEquals(LinkPhase.CHECK, rig.watch.phase.value)
     }
 
     @Test
@@ -337,7 +471,7 @@ class LinkWatchTest {
         rig.watch.close()
         advanceTimeBy(60_000)
         runCurrent()
-        assertEquals("снятое посреди ожидания тревоги слежение не уведомляет", emptyList<LinkAlert>(), rig.alerts)
+        assertEquals("снятое посреди ожидания объявления слежение не объявляет", emptyList<LinkAlert>(), rig.alerts)
     }
 
     @Test
